@@ -1,0 +1,9 @@
+{
+ "ver": "3.4",
+ "size": 1018976,
+ "sha256": "d295720732a25536e89c16fcd5ae42e0769cd424cead93e073e5345aeb3bbf0f",
+ "sig": "Te7qcjojmdeEEuSieJ3TH0p95-AkVhwPbLeJtRHOGmlnNRZwvgyjLoS_qLbjMMu68SWzO9yIg8H8F5xDToYQBw",
+ "min": "3.4",
+ "bin": "fw/PanoCheck-C3-3.4.app.bin",
+ "note": "큰 화면에 점수·60초 파노 그래프"
+}

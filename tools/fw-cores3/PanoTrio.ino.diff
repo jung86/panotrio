@@ -1,0 +1,558 @@
+--- orig/PanoTrio.ino	2026-11-28 23:21:31.135189703 +0000
++++ new/PanoTrio.ino	2026-11-28 23:21:31.187753288 +0000
+@@ -40,6 +40,23 @@
+ #else
+ #define PANO_P2 0
+ #endif
++// M5Stack CoreS3 (ESP32-S3, BMI270, ES7210 microphone, AXP2101, 320x240 touch screen). Same chip as the
++// M5StickS3, so the board build (FQBN m5stack_cores3) decides. INFO says HW=C3, the app uses fw/latest-cores3.json.
++#if defined(ARDUINO_M5STACK_CORES3)
++#define PANO_C3 1
++#else
++#define PANO_C3 0
++#endif
++// CoreS3: everything is drawn on a 240x135 picture (the stick's screen) that is shown 4/3 larger on the top
++// 320x180 of the screen (scrFlush, only changed lines). The bottom 60 px are the touch buttons A / B.
++#if PANO_C3
++static M5Canvas gScr;
++#define SCR gScr
++__attribute__((used)) static const char kBoardTag[] = "PCBOARD=C3";   // firmware files for CoreS3 carry this (pano_ota.h checks it)
++#else
++#define SCR M5.Display
++#endif
++static void scrFlush(bool force);
+ 
+ 
+ static const char* const APP_NAME = "PanoCheck";
+@@ -90,7 +107,7 @@
+ static bool     gSbOff  = true;                          // standby: true = screen off, false = dimmed
+ // motor direction relays on the Grove port (G9 + G10, both driven together; wired as a polarity swap):
+ // off = forward, on = reverse. Many relay boards switch on a LOW input, so the active level is a setting.
+-static const int RELAY_PIN_A = PANO_P2 ? 32 : 9, RELAY_PIN_B = PANO_P2 ? 33 : 10;   // Grove: S3 G9/G10, Plus2 G32/G33
++static const int RELAY_PIN_A = PANO_P2 ? 32 : PANO_C3 ? 2 : 9, RELAY_PIN_B = PANO_P2 ? 33 : PANO_C3 ? 1 : 10;   // Grove: S3 G9/G10, Plus2 G32/G33, CoreS3 Port A G2/G1
+ static bool     gRelayHigh = true;                       // true: relay on with HIGH input
+ // standby clock: the phone app sends its local time on every connection
+ static bool     gClk = true, gClk12 = false, gClkBat = false;
+@@ -526,28 +543,28 @@
+ static uint16_t liveKey() { return liveScoreOn() ? (uint16_t)((gLiveG << 8) | gLiveS) : 0xFFFF; }
+ static void drawHeader() {
+   const uint16_t col = (gMode == MODE_VIB) ? TFT_ORANGE : (gMode == MODE_MIC) ? TFT_CYAN : TFT_GREENYELLOW;
+-  M5.Display.fillRect(0, 0, 240, 18, col);
+-  M5.Display.setFont(&fonts::Font2);
+-  M5.Display.setTextColor(TFT_BLACK, col);
+-  M5.Display.setTextPadding(0);
+-  M5.Display.setTextDatum(top_left);
+-  M5.Display.drawString(kModeNames[gMode], 4, 1);
+-  M5.Display.setTextDatum(top_center);
++  SCR.fillRect(0, 0, 240, 18, col);
++  SCR.setFont(&fonts::Font2);
++  SCR.setTextColor(TFT_BLACK, col);
++  SCR.setTextPadding(0);
++  SCR.setTextDatum(top_left);
++  SCR.drawString(kModeNames[gMode], 4, 1);
++  SCR.setTextDatum(top_center);
+   if (liveScoreOn()) {
+     const uint8_t g = gLiveG;
+     const uint16_t cc = g == 0 ? TFT_GREEN : g == 1 ? TFT_YELLOW : g == 2 ? TFT_RED : TFT_CYAN;
+     char sc[16];
+     if (g == 4) snprintf(sc, sizeof(sc), "SCORE ..");
+     else snprintf(sc, sizeof(sc), "SCORE %u", (unsigned)gLiveS);
+-    M5.Display.fillRoundRect(72, 1, 96, 16, 4, TFT_BLACK);
+-    M5.Display.setTextColor(cc, TFT_BLACK);
+-    M5.Display.drawString(sc, 120, 1);
+-    M5.Display.setTextColor(TFT_BLACK, col);
+-  } else M5.Display.drawString(kRanges[gRange].name, 120, 1);
++    SCR.fillRoundRect(72, 1, 96, 16, 4, TFT_BLACK);
++    SCR.setTextColor(cc, TFT_BLACK);
++    SCR.drawString(sc, 120, 1);
++    SCR.setTextColor(TFT_BLACK, col);
++  } else SCR.drawString(kRanges[gRange].name, 120, 1);
+   char b[16];
+   if (gBatt >= 0) snprintf(b, sizeof(b), "%s%d%%", bleConn ? "BT " : "", gBatt); else snprintf(b, sizeof(b), "%s--%%", bleConn ? "BT " : "");
+-  M5.Display.setTextDatum(top_right);
+-  M5.Display.drawString(b, 236, 1);
++  SCR.setTextDatum(top_right);
++  SCR.drawString(b, 236, 1);
+ }
+ 
+ static uint32_t gBannerUntil = 0;                        // Bluetooth connect / disconnect notice in the status bar
+@@ -555,7 +572,7 @@
+ static uint16_t cBanner = TFT_BLUE;
+ static void showBanner(const char* t, uint16_t c, uint32_t ms) { strncpy(gBanner, t, sizeof(gBanner) - 1); cBanner = c; gBannerUntil = millis() + ms; }
+ static bool gHotLive = false;                           // motor running now (the red value may shake)
+-static M5Canvas bigCanvas(&M5.Display);
++static M5Canvas bigCanvas(&SCR);
+ static bool bigCanvasOk = false;
+ static void bigCanvasSetup() {
+   bigCanvas.setColorDepth(16);
+@@ -574,8 +591,8 @@
+   static uint16_t pcStatus = 0, pcBig = 0;
+   static int pBatt = -2; static uint8_t pMode = 255, pRange = 255; static bool pBle = false; static uint16_t pLive = 0xFFFE;
+   const bool all = gRedrawAll;
+-  M5.Display.startWrite();
+-  if (all) M5.Display.fillScreen(TFT_BLACK);
++  SCR.startWrite();
++  if (all) SCR.fillScreen(TFT_BLACK);
+   const uint16_t lk = liveKey();
+   if (all || pBatt != gBatt || pMode != gMode || pRange != gRange || pBle != bleConn || pLive != lk) { drawHeader(); pBatt = gBatt; pMode = gMode; pRange = gRange; pBle = bleConn; pLive = lk; }
+ 
+@@ -619,46 +636,46 @@
+       strcpy(pBig, sBig); pcBig = 0xFFFF;
+     }
+   } else if (all || pHot || strcmp(pBig, big) || pcBig != cb) {
+-    if (pHot) M5.Display.fillRect(0, 21, 216, 72, TFT_BLACK);
+-    M5.Display.setFont(&fonts::Font7);
+-    M5.Display.setTextSize(1.4f);
+-    M5.Display.setTextColor(cb, TFT_BLACK);
+-    M5.Display.setTextDatum(top_right);
+-    M5.Display.setTextPadding(210);
+-    M5.Display.drawString(big, 214, 24);
+-    M5.Display.setTextSize(1);
++    if (pHot) SCR.fillRect(0, 21, 216, 72, TFT_BLACK);
++    SCR.setFont(&fonts::Font7);
++    SCR.setTextSize(1.4f);
++    SCR.setTextColor(cb, TFT_BLACK);
++    SCR.setTextDatum(top_right);
++    SCR.setTextPadding(210);
++    SCR.drawString(big, 214, 24);
++    SCR.setTextSize(1);
+     strncpy(pBig, big, sizeof(pBig) - 1); pBig[sizeof(pBig) - 1] = 0; pcBig = cb;
+   }
+   pHot = hot;
+   static int8_t pUnit = -1;
+   if (all || pUnit != (int8_t)scoreView) {
+-    M5.Display.fillRect(216, 72, 24, 18, TFT_BLACK);
+-    M5.Display.setFont(&fonts::Font2);
+-    M5.Display.setTextColor(scoreView ? cb : TFT_LIGHTGREY, TFT_BLACK);
+-    M5.Display.setTextPadding(0);
+-    M5.Display.setTextDatum(top_left);
+-    M5.Display.drawString(scoreView ? "PT" : "Hz", 218, 74);
++    SCR.fillRect(216, 72, 24, 18, TFT_BLACK);
++    SCR.setFont(&fonts::Font2);
++    SCR.setTextColor(scoreView ? cb : TFT_LIGHTGREY, TFT_BLACK);
++    SCR.setTextPadding(0);
++    SCR.setTextDatum(top_left);
++    SCR.drawString(scoreView ? "PT" : "Hz", 218, 74);
+     pUnit = (int8_t)scoreView;
+   }
+   // one line: vibration value and sound value
+-  M5.Display.setFont(&fonts::Font2);
+-  M5.Display.setTextDatum(top_left);
+-  M5.Display.setTextPadding(116);
+-  if (all || strcmp(pV, sV))   { M5.Display.setTextColor(TFT_ORANGE, TFT_BLACK);    M5.Display.drawString(sV, 4, 97);    strcpy(pV, sV); }
+-  if (all || strcmp(pM, sM))   { M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);      M5.Display.drawString(sM, 124, 97);  strcpy(pM, sM); }
++  SCR.setFont(&fonts::Font2);
++  SCR.setTextDatum(top_left);
++  SCR.setTextPadding(116);
++  if (all || strcmp(pV, sV))   { SCR.setTextColor(TFT_ORANGE, TFT_BLACK);    SCR.drawString(sV, 4, 97);    strcpy(pV, sV); }
++  if (all || strcmp(pM, sM))   { SCR.setTextColor(TFT_CYAN, TFT_BLACK);      SCR.drawString(sM, 124, 97);  strcpy(pM, sM); }
+ 
+   const bool banner = gBannerUntil && (int32_t)(gBannerUntil - millis()) > 0;
+   const char* stText = banner ? gBanner : sStatus;
+   const uint16_t stCol = banner ? cBanner : cStatus;
+   if (all || strcmp(pStatus, stText) || pcStatus != stCol) {
+-    M5.Display.fillRect(0, 116, 240, 19, stCol);
+-    M5.Display.setTextColor(banner ? TFT_WHITE : TFT_BLACK, stCol);
+-    M5.Display.setTextDatum(top_center);
+-    M5.Display.setTextPadding(0);
+-    M5.Display.drawString(stText, 120, 117);
++    SCR.fillRect(0, 116, 240, 19, stCol);
++    SCR.setTextColor(banner ? TFT_WHITE : TFT_BLACK, stCol);
++    SCR.setTextDatum(top_center);
++    SCR.setTextPadding(0);
++    SCR.drawString(stText, 120, 117);
+     strcpy(pStatus, stText); pcStatus = stCol;
+   }
+-  M5.Display.endWrite();
++  SCR.endWrite();
+   gRedrawAll = false;
+ }
+ 
+@@ -1155,12 +1172,13 @@
+ }
+ static void powerOffNow() {
+   M5.Display.setBrightness(gBright);
+-  M5.Display.fillScreen(TFT_BLACK);
+-  M5.Display.setFont(&fonts::Font4);
+-  M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
+-  M5.Display.setTextDatum(middle_center);
+-  M5.Display.setTextPadding(0);
+-  M5.Display.drawString("POWER OFF", 120, 67);
++  SCR.fillScreen(TFT_BLACK);
++  SCR.setFont(&fonts::Font4);
++  SCR.setTextColor(TFT_WHITE, TFT_BLACK);
++  SCR.setTextDatum(middle_center);
++  SCR.setTextPadding(0);
++  SCR.drawString("POWER OFF", 120, 67);
++  scrFlush(true);
+   delay(700);
+   stickPowerOff();
+   gRedrawAll = true;
+@@ -1277,6 +1295,8 @@
+   char hw[48] = "";
+ #if PANO_P2
+   snprintf(hw, sizeof(hw), ";HW=P2;RST=%d;BD=%d;BMV=%d", (int)esp_reset_reason(), (int)M5.getBoard(), gBattMv);
++#elif PANO_C3
++  snprintf(hw, sizeof(hw), ";HW=C3;RST=%d;BD=%d", (int)esp_reset_reason(), (int)M5.getBoard());
+ #endif
+   char s[360];
+   const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
+@@ -1293,7 +1313,7 @@
+ static const size_t BLE_NAME_MAX = 29;
+ static void bleName(char* out, size_t n) {
+   char t[48];
+-  snprintf(t, sizeof(t), "%s%s", PANO_P2 ? "파노체크P2-" : "파노체크-", gBname[0] ? gBname : gDevId);
++  snprintf(t, sizeof(t), "%s%s", PANO_P2 ? "파노체크P2-" : PANO_C3 ? "파노체크C3-" : "파노체크-", gBname[0] ? gBname : gDevId);
+   size_t len = strlen(t);
+   const size_t lim = BLE_NAME_MAX < n - 1 ? BLE_NAME_MAX : n - 1;
+   if (len > lim) { len = lim; while (len > 0 && ((uint8_t)t[len] & 0xC0) == 0x80) --len; }   // back to a letter start
+@@ -1444,11 +1464,11 @@
+   if (!gTimeOk) {                                        // no time yet: the stick has no clock chip
+     if (!first && lastMin == -2) return;
+     lastMin = -2;
+-    M5.Display.fillScreen(TFT_BLACK);
+-    M5.Display.setTextPadding(0); M5.Display.setTextDatum(middle_center);
+-    M5.Display.setTextColor(TFT_DARKGREY, TFT_BLACK);
+-    M5.Display.setFont(&fonts::Font7); M5.Display.drawString("--:--", 120, 58);
+-    M5.Display.setFont(&fonts::Font2); M5.Display.drawString("connect the app to set the time", 120, 112);
++    SCR.fillScreen(TFT_BLACK);
++    SCR.setTextPadding(0); SCR.setTextDatum(middle_center);
++    SCR.setTextColor(TFT_DARKGREY, TFT_BLACK);
++    SCR.setFont(&fonts::Font7); SCR.drawString("--:--", 120, 58);
++    SCR.setFont(&fonts::Font2); SCR.drawString("connect the app to set the time", 120, 112);
+     return;
+   }
+   const uint32_t t = gTimeLocal + (millis() - gTimeAtMs) / 1000u;
+@@ -1459,12 +1479,12 @@
+   const char* ap = nullptr;
+   if (gClk12) { ap = h < 12 ? "AM" : "PM"; h %= 12; if (h == 0) h = 12; }
+   char txt[8]; snprintf(txt, sizeof(txt), gClk12 ? "%d:%02d" : "%02d:%02d", h, m);
+-  M5.Display.fillScreen(TFT_BLACK);
+-  M5.Display.setTextColor(TFT_WHITE, TFT_BLACK); M5.Display.setTextPadding(0);
+-  M5.Display.setTextDatum(middle_center);
+-  M5.Display.setFont(&fonts::Font7);
+-  M5.Display.drawString(txt, ap ? 108 : 120, 67);
+-  if (ap) { M5.Display.setFont(&fonts::Font4); M5.Display.drawString(ap, 214, 46); }
++  SCR.fillScreen(TFT_BLACK);
++  SCR.setTextColor(TFT_WHITE, TFT_BLACK); SCR.setTextPadding(0);
++  SCR.setTextDatum(middle_center);
++  SCR.setFont(&fonts::Font7);
++  SCR.drawString(txt, ap ? 108 : 120, 67);
++  if (ap) { SCR.setFont(&fonts::Font4); SCR.drawString(ap, 214, 46); }
+ }
+ // ---- condition result (score from the app's condition check), shown for 8 s
+ static void drawCond() {
+@@ -1473,22 +1493,22 @@
+   static const uint16_t col[4] = { TFT_GREEN, TFT_YELLOW, TFT_RED, TFT_ORANGE };
+   static const char* const gname[4] = { "GOOD", "FAIR", "CHECK", "POWER UNSTABLE" };
+   static const char* const tname[3] = { "CONDITION", "BEFORE CLEAN", "AFTER CLEAN" };
+-  M5.Display.fillScreen(TFT_BLACK);
+-  M5.Display.setTextPadding(0); M5.Display.setTextDatum(middle_center);
+-  M5.Display.setFont(&fonts::Font2); M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
+-  M5.Display.drawString(tname[tag < 3 ? tag : 0], 120, 12);
+-  M5.Display.setTextColor(col[g], TFT_BLACK);
++  SCR.fillScreen(TFT_BLACK);
++  SCR.setTextPadding(0); SCR.setTextDatum(middle_center);
++  SCR.setFont(&fonts::Font2); SCR.setTextColor(TFT_WHITE, TFT_BLACK);
++  SCR.drawString(tname[tag < 3 ? tag : 0], 120, 12);
++  SCR.setTextColor(col[g], TFT_BLACK);
+   if (g == 3 || sc > 100) {
+-    M5.Display.setFont(&fonts::Font4); M5.Display.drawString(gname[3], 120, 58);
+-    M5.Display.setFont(&fonts::Font2); M5.Display.drawString("no score", 120, 86);
++    SCR.setFont(&fonts::Font4); SCR.drawString(gname[3], 120, 58);
++    SCR.setFont(&fonts::Font2); SCR.drawString("no score", 120, 86);
+   } else {
+     char t[8]; snprintf(t, sizeof(t), "%u", (unsigned)sc);
+-    M5.Display.setFont(&fonts::Font7); M5.Display.drawString(t, 84, 60);
+-    M5.Display.setFont(&fonts::Font4); M5.Display.drawString(gname[g], 186, 60);
++    SCR.setFont(&fonts::Font7); SCR.drawString(t, 84, 60);
++    SCR.setFont(&fonts::Font4); SCR.drawString(gname[g], 186, 60);
+   }
+-  M5.Display.setFont(&fonts::Font2); M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
++  SCR.setFont(&fonts::Font2); SCR.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+   char b[40]; snprintf(b, sizeof(b), "%.1f Hz   %.3f A", hz10 / 10.0f, ma / 1000.0f);
+-  M5.Display.drawString(b, 120, 118);
++  SCR.drawString(b, 120, 118);
+ }
+ // true while the condition result is on screen; a button press or 8 s ends it
+ static bool condStep(uint32_t now) {
+@@ -1542,19 +1562,19 @@
+   if (ota::waiting() != lastWait) { lastWait = ota::waiting(); shown = shown >= 0 ? 1000 : shown; }   // redraw the line
+   if (pc != shown) {
+     if (shown < 0) {
+-      M5.Display.fillScreen(TFT_BLACK);
+-      M5.Display.setFont(&fonts::Font4); M5.Display.setTextDatum(middle_center); M5.Display.setTextPadding(0);
+-      M5.Display.setTextColor(TFT_CYAN, TFT_BLACK); M5.Display.drawString("UPDATING", 120, 30);
+-      M5.Display.setFont(&fonts::Font2); M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
+-      char t[24]; snprintf(t, sizeof(t), "v%s -> v%s", APP_VER, ota::ver); M5.Display.drawString(t, 120, 56);
+-      M5.Display.drawRect(18, 74, 204, 20, TFT_WHITE);
++      SCR.fillScreen(TFT_BLACK);
++      SCR.setFont(&fonts::Font4); SCR.setTextDatum(middle_center); SCR.setTextPadding(0);
++      SCR.setTextColor(TFT_CYAN, TFT_BLACK); SCR.drawString("UPDATING", 120, 30);
++      SCR.setFont(&fonts::Font2); SCR.setTextColor(TFT_WHITE, TFT_BLACK);
++      char t[24]; snprintf(t, sizeof(t), "v%s -> v%s", APP_VER, ota::ver); SCR.drawString(t, 120, 56);
++      SCR.drawRect(18, 74, 204, 20, TFT_WHITE);
+     }
+     shown = pc;
+-    M5.Display.fillRect(20, 76, 2 * pc, 16, restart ? TFT_GREEN : TFT_CYAN);
+-    M5.Display.setFont(&fonts::Font2); M5.Display.setTextDatum(middle_center); M5.Display.setTextColor(TFT_WHITE, TFT_BLACK); M5.Display.setTextPadding(200);
++    SCR.fillRect(20, 76, 2 * pc, 16, restart ? TFT_GREEN : TFT_CYAN);
++    SCR.setFont(&fonts::Font2); SCR.setTextDatum(middle_center); SCR.setTextColor(TFT_WHITE, TFT_BLACK); SCR.setTextPadding(200);
+     char p[28]; snprintf(p, sizeof(p), restart ? "OK - RESTARTING" : ota::waiting() ? "%d%%  waiting for phone" : "%d%%  keep phone close", pc);
+-    M5.Display.drawString(p, 120, 114);
+-    M5.Display.setTextPadding(0);
++    SCR.drawString(p, 120, 114);
++    SCR.setTextPadding(0);
+   }
+   if (restart) {
+     if (Serial) Serial.printf("OTA OK %s -> restart\n", ota::ver);
+@@ -1692,22 +1712,29 @@
+   if (drawn && !gRedrawAll && strcmp(shownRes, gActResult) == 0) return;
+   drawn = true; gRedrawAll = false; strcpy(shownRes, gActResult);
+   char id[16]; snprintf(id, sizeof(id), "%.4s-%.4s", gDevId, gDevId + 4);
+-  M5.Display.startWrite();
+-  M5.Display.fillScreen(TFT_BLACK);
+-  M5.Display.fillRect(0, 0, 240, 22, TFT_ORANGE);
+-  M5.Display.setTextPadding(0);
+-  M5.Display.setFont(&fonts::Font2); M5.Display.setTextColor(TFT_BLACK, TFT_ORANGE); M5.Display.setTextDatum(top_center);
+-  M5.Display.drawString("ACTIVATION NEEDED", 120, 3);
+-  M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK); M5.Display.drawString("Stick ID", 120, 28);
+-  M5.Display.setFont(&fonts::Font4); M5.Display.setTextColor(TFT_WHITE, TFT_BLACK); M5.Display.drawString(id, 120, 46);
+-  M5.Display.setFont(&fonts::Font2); M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+-  M5.Display.drawString("Send this ID to the owner and", 120, 80);
+-  M5.Display.drawString("open the code link in the app", 120, 96);
+-  if (gActResult[0] == 'B') { M5.Display.fillRect(0, 116, 240, 19, TFT_RED); M5.Display.setTextColor(TFT_BLACK, TFT_RED); M5.Display.drawString("WRONG CODE", 120, 117); }
+-  if (gActResult[0] == 'R') { M5.Display.fillRect(0, 116, 240, 19, TFT_RED); M5.Display.setTextColor(TFT_BLACK, TFT_RED); M5.Display.drawString("PERMISSION REMOVED", 120, 117); }
+-  M5.Display.endWrite();
++  SCR.startWrite();
++  SCR.fillScreen(TFT_BLACK);
++  SCR.fillRect(0, 0, 240, 22, TFT_ORANGE);
++  SCR.setTextPadding(0);
++  SCR.setFont(&fonts::Font2); SCR.setTextColor(TFT_BLACK, TFT_ORANGE); SCR.setTextDatum(top_center);
++  SCR.drawString("ACTIVATION NEEDED", 120, 3);
++  SCR.setTextColor(TFT_LIGHTGREY, TFT_BLACK); SCR.drawString("Stick ID", 120, 28);
++  SCR.setFont(&fonts::Font4); SCR.setTextColor(TFT_WHITE, TFT_BLACK); SCR.drawString(id, 120, 46);
++  SCR.setFont(&fonts::Font2); SCR.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
++  SCR.drawString("Send this ID to the owner and", 120, 80);
++  SCR.drawString("open the code link in the app", 120, 96);
++  if (gActResult[0] == 'B') { SCR.fillRect(0, 116, 240, 19, TFT_RED); SCR.setTextColor(TFT_BLACK, TFT_RED); SCR.drawString("WRONG CODE", 120, 117); }
++  if (gActResult[0] == 'R') { SCR.fillRect(0, 116, 240, 19, TFT_RED); SCR.setTextColor(TFT_BLACK, TFT_RED); SCR.drawString("PERMISSION REMOVED", 120, 117); }
++  SCR.endWrite();
++}
++
++static bool touchAny() {
++#if PANO_C3
++  return M5.Touch.getCount() > 0;
++#else
++  return false;
++#endif
+ }
+-
+ static void handleButtons() {
+   static bool offArmed = true, swallow = false;
+   static uint32_t bothSince = 0; static bool bothDone = false;
+@@ -1726,7 +1753,7 @@
+     return;
+   }
+   if (bothSince && M5.BtnA.isReleased() && M5.BtnB.isReleased()) { bothSince = 0; bothDone = false; }
+-  if (M5.BtnA.isPressed() || M5.BtnB.isPressed()) {      // any press wakes the screen; the first press only wakes
++  if (M5.BtnA.isPressed() || M5.BtnB.isPressed() || touchAny()) {      // any press wakes the screen; the first press only wakes
+     if (gCndOn) swallow = true;                          // a press only closes the condition result
+     if (gDimmed) { swallow = true; gDimmed = false; M5.Display.setBrightness(gBright); }
+     markActive();
+@@ -1734,7 +1761,7 @@
+   if (swallow && (M5.BtnA.wasClicked() || M5.BtnB.wasClicked() || M5.BtnA.wasHold() || M5.BtnB.wasHold())) { swallow = false; return; }
+   if (M5.BtnA.wasClicked()) applyMode((PanoMode)((gMode + 1) % 3));
+   if (M5.BtnB.wasClicked()) applyRange((PanoRange)((gRange + 1) % 3));
+-  if (M5.BtnB.wasHold()) {
++  if (M5.BtnB.wasHold() && !PANO_C3) {
+     gRot = (gRot == 1) ? 3 : 1;
+     M5.Display.setRotation(gRot);
+     gRedrawAll = true;
+@@ -1748,25 +1775,88 @@
+   }
+   if (offArmed && M5.BtnA.pressedFor(3000)) {
+     offArmed = false;
+-    M5.Display.fillScreen(TFT_BLACK);
+-    M5.Display.setFont(&fonts::Font4);
+-    M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
+-    M5.Display.setTextDatum(middle_center);
+-    M5.Display.setTextPadding(0);
+-    M5.Display.drawString("POWER OFF", 120, 67);
++    SCR.fillScreen(TFT_BLACK);
++    SCR.setFont(&fonts::Font4);
++    SCR.setTextColor(TFT_WHITE, TFT_BLACK);
++    SCR.setTextDatum(middle_center);
++    SCR.setTextPadding(0);
++    SCR.drawString("POWER OFF", 120, 67);
++    scrFlush(true);
+     delay(700);
+     stickPowerOff();                                      // returns only if the stick stays powered (USB)
+     gRedrawAll = true;
+   }
+ }
+ 
++
++// ============================================================================ CoreS3 screen
++#if PANO_C3
++static uint16_t* gScrShadow = nullptr;                   // what is on the real screen now (240 x 135)
++static bool gScrAll = true;
++static void drawTouchButtons() {
++  static const char* const lab[3] = { "MODE", "RANGE", "" };
++  M5.Display.startWrite();
++  M5.Display.fillRect(0, 180, 320, 60, TFT_BLACK);
++  for (int i = 0; i < 3; ++i) {
++    const int x = i * 107;
++    if (lab[i][0]) {
++      M5.Display.drawRoundRect(x + 4, 186, 99, 48, 6, TFT_DARKGREY);
++      M5.Display.setFont(&fonts::Font2); M5.Display.setTextDatum(middle_center); M5.Display.setTextPadding(0);
++      M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
++      M5.Display.drawString(i == 0 ? "A" : "B", x + 53, 200);
++      M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
++      M5.Display.drawString(lab[i], x + 53, 220);
++    }
++  }
++  M5.Display.endWrite();
++}
++static void scrSetup() {
++  gScr.setColorDepth(16);
++  gScr.setPsram(true);
++  gScr.createSprite(240, 135);
++  gScr.fillSprite(TFT_BLACK);
++  gScrShadow = (uint16_t*)heap_caps_malloc(240 * 135 * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
++  if (!gScrShadow) gScrShadow = (uint16_t*)heap_caps_malloc(240 * 135 * 2, MALLOC_CAP_8BIT);
++  M5.Display.fillScreen(TFT_BLACK);
++  M5.setTouchButtonHeight(60);                           // bottom 60 px: left third = A, middle = B (M5Unified)
++  drawTouchButtons();
++  gScrAll = true;
++}
++// Copies changed lines of the 240x135 picture to the screen, 4/3 larger (320 x 180). At most every 40 ms.
++static void scrFlush(bool force) {
++  static uint32_t last = 0;
++  const uint32_t now = millis();
++  if (!force && now - last < 40) return;
++  last = now;
++  const uint16_t* src = (const uint16_t*)gScr.getBuffer();
++  if (!src) return;
++  static uint16_t line[320];
++  static uint8_t xs[320]; static bool xsOk = false;
++  if (!xsOk) { for (int x = 0; x < 320; ++x) xs[x] = (uint8_t)(x * 3 / 4); xsOk = true; }
++  bool started = false;
++  for (int r = 0; r < 135; ++r) {
++    const uint16_t* p = src + r * 240;
++    if (!gScrAll && gScrShadow && memcmp(p, gScrShadow + r * 240, 480) == 0) continue;
++    if (gScrShadow) memcpy(gScrShadow + r * 240, p, 480);
++    for (int x = 0; x < 320; ++x) line[x] = p[xs[x]];
++    if (!started) { M5.Display.startWrite(); started = true; }
++    const int y0 = (r * 4 + 2) / 3, y1 = ((r + 1) * 4 + 2) / 3;   // output lines whose source is r
++    for (int y = y0; y < y1 && y < 180; ++y) M5.Display.pushImage(0, y, 320, 1, (const lgfx::swap565_t*)line);
++  }
++  if (started) M5.Display.endWrite();
++  gScrAll = false;
++}
++#else
++static void scrFlush(bool) {}
++#endif
++
+ // ============================================================================ setup / loop
+ static void bootLine(int row, const char* text, uint16_t color) {
+-  M5.Display.setFont(&fonts::Font2);
+-  M5.Display.setTextColor(color, TFT_BLACK);
+-  M5.Display.setTextDatum(top_left);
+-  M5.Display.setTextPadding(0);
+-  M5.Display.drawString(text, 8, 34 + row * 18);
++  SCR.setFont(&fonts::Font2);
++  SCR.setTextColor(color, TFT_BLACK);
++  SCR.setTextDatum(top_left);
++  SCR.setTextPadding(0);
++  SCR.drawString(text, 8, 34 + row * 18);
+ }
+ 
+ void setup() {
+@@ -1789,8 +1879,14 @@
+   // start screen first: the picture appears as soon as the display is up
+   prefs.begin("panotrio", false);
+   gRot = (prefs.getUChar("rot", 1) == 3) ? 3 : 1;
++#if PANO_C3
++  gRot = 1;
+   M5.Display.setRotation(gRot);
+-  M5.Display.pushImage(0, 0, kSplashW, kSplashH, (const lgfx::swap565_t*)kSplash565);
++  scrSetup();
++#else
++  M5.Display.setRotation(gRot);
++#endif
++  SCR.pushImage(0, 0, kSplashW, kSplashH, (const lgfx::swap565_t*)kSplash565);
+   loadUserSettings();
+   M5.Display.setBrightness(gBright);
+   const uint32_t splashT0 = millis();
+@@ -1799,12 +1895,12 @@
+   loadActivation();
+   gMode  = (PanoMode)(prefs.getUChar("mode", (uint8_t)MODE_BOTH) % 3);
+   gRange = (PanoRange)(prefs.getUChar("range", (uint8_t)RANGE_AUTO) % 3);
+-  M5.Display.setFont(&fonts::Font2);
+-  M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+-  M5.Display.setTextDatum(bottom_center);
+-  M5.Display.setTextPadding(0);
++  SCR.setFont(&fonts::Font2);
++  SCR.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
++  SCR.setTextDatum(bottom_center);
++  SCR.setTextPadding(0);
+   char ver[16]; snprintf(ver, sizeof(ver), "v%s", APP_VER);
+-  M5.Display.drawString(ver, 187, 128);
++  SCR.drawString(ver, 187, 128);
+ 
+   M5.BtnB.setHoldThresh(1000);
+   bigCanvasSetup();
+@@ -1814,8 +1910,9 @@
+   micRing = (int16_t*)bigAlloc((size_t)MIC_CAP * sizeof(int16_t));
+   const bool memOk = accRing && micRing && dsp.begin(bigAlloc);
+   if (!memOk) {
+-    M5.Display.fillScreen(TFT_BLACK);
++    SCR.fillScreen(TFT_BLACK);
+     bootLine(0, "NOT ENOUGH MEMORY", TFT_RED);
++    scrFlush(true);
+     for (;;) delay(1000);
+   }
+   memset(accRing, 0, (size_t)accCap * 3 * sizeof(int16_t));
+@@ -1836,12 +1933,14 @@
+   if (Serial) Serial.printf("%s %s  imu=%d(0x%02X) mic=%d psram=%d heap=%lu\n", APP_NAME, APP_VER, (int)imuOk, imuAddr, (int)micOk,
+                            (int)psramFound(), (unsigned long)ESP.getFreeHeap());
+   if (!imuOk || !micOk) {                                  // a sensor is missing: show why instead of the picture
+-    M5.Display.fillScreen(TFT_BLACK);
++    SCR.fillScreen(TFT_BLACK);
+     { char t[24]; snprintf(t, sizeof(t), "IMU  ok (%.0f Hz)", accNom); bootLine(0, imuOk ? t : "IMU  NOT FOUND", imuOk ? TFT_WHITE : TFT_RED); }
+     bootLine(1, micOk ? "MIC  ok" : "MIC  NOT FOUND", micOk ? TFT_WHITE : TFT_RED);
+     bootLine(2, psramFound() ? "RAM  PSRAM" : "RAM  internal", TFT_WHITE);
++    scrFlush(true);
+     delay(2500);
+   }
++  scrFlush(true);
+   while (millis() - splashT0 < 2000) delay(20);           // picture stays about 2 s
+ 
+   setBig(false, 0, TFT_WHITE); clearVib(); clearMic(); setStatus("", TFT_DARKGREY);
+@@ -1849,7 +1948,12 @@
+   markActive();
+ }
+ 
++static void loopBody();
+ void loop() {
++  loopBody();
++  scrFlush(false);
++}
++static void loopBody() {
+   M5.update();
+   const uint32_t now = millis();
+   serialService();
+@@ -1858,10 +1962,10 @@
+   if (otaStep(now)) return;                                // firmware update in progress
+   if (!gActivated) {                                       // locked: show the ID, wait for a code
+     static bool offSent = false;
+-    if (M5.BtnA.isPressed() || M5.BtnB.isPressed()) {      // a press wakes the screen
++    if (M5.BtnA.isPressed() || M5.BtnB.isPressed() || touchAny()) {      // a press wakes the screen
+       markActive(); if (gDimmed) { gDimmed = false; M5.Display.setBrightness(gBright); }
+     }
+-    if (M5.BtnB.wasHold()) { gRot = (gRot == 1) ? 3 : 1; M5.Display.setRotation(gRot); gRedrawAll = true; saveSettings(); }
++    if (M5.BtnB.wasHold() && !PANO_C3) { gRot = (gRot == 1) ? 3 : 1; M5.Display.setRotation(gRot); gRedrawAll = true; saveSettings(); }
+     if (M5.BtnA.isReleased()) offSent = false;
+     if (!offSent && M5.BtnA.pressedFor(3000)) { offSent = true; stickPowerOff(); gRedrawAll = true; }
+     bleService(now);

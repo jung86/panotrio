@@ -1,0 +1,9 @@
+{
+ "ver": "3.2",
+ "size": 1048688,
+ "sha256": "07a36339a89547b4ab5b0b6deb9231585d98ef1b8c94e2a8e8aacbfee55c8a85",
+ "sig": "lOXCLtnOgcpAG1dUlRBQTiAfiWIch6YO-UEMqZG8ogryw1bBrxHvp9JAOD-_0UsA-TgrbMO12fpuufiBpghzHA",
+ "bin": "fw/PanoCheck-3.2.app.bin",
+ "note": "Plus2: 연결 직후나 업데이트 중 10~20초마다 다시 켜지던 것 고침(작업 감시 타이머), 켤 때 배터리 -1% 표시 고침",
+ "min": "3.2"
+}

@@ -1,0 +1,44 @@
+--- orig/pano_ota.h	2026-11-28 23:21:31.135321079 +0000
++++ new/pano_ota.h	2026-11-28 23:21:31.190438311 +0000
+@@ -48,8 +48,23 @@
+ // ---- flash + hash backends
+ #ifndef PANO_SIM
+ static mbedtls_sha256_context shaCtx;
+-static void hashStart() { mbedtls_sha256_init(&shaCtx); mbedtls_sha256_starts(&shaCtx, 0); }
+-static void hashAdd(const uint8_t* p, size_t n) { mbedtls_sha256_update(&shaCtx, p, n); }
++// Board tag: CoreS3 firmware files contain "PCBOARD=C3". The needle is kept XOR-ed so that only a
++// CoreS3 build has the plain text (a stick build must not look like a CoreS3 file).
++static const uint8_t kTagX[10] = { 'P' ^ 0x5A, 'C' ^ 0x5A, 'B' ^ 0x5A, 'O' ^ 0x5A, 'A' ^ 0x5A, 'R' ^ 0x5A, 'D' ^ 0x5A, '=' ^ 0x5A, 'C' ^ 0x5A, '3' ^ 0x5A };
++static uint8_t tagPos = 0; static bool tagSeen = false;
++static void tagScan(const uint8_t* p, size_t n) {
++  for (size_t i = 0; i < n && !tagSeen; ++i) {
++    if (p[i] == (uint8_t)(kTagX[tagPos] ^ 0x5A)) { if (++tagPos == 10) tagSeen = true; }
++    else tagPos = (p[i] == (uint8_t)(kTagX[0] ^ 0x5A)) ? 1 : 0;
++  }
++}
++#if defined(ARDUINO_M5STACK_CORES3)
++static bool boardOk() { return tagSeen; }
++#else
++static bool boardOk() { return !tagSeen; }
++#endif
++static void hashStart() { mbedtls_sha256_init(&shaCtx); mbedtls_sha256_starts(&shaCtx, 0); tagPos = 0; tagSeen = false; }
++static void hashAdd(const uint8_t* p, size_t n) { mbedtls_sha256_update(&shaCtx, p, n); tagScan(p, n); }
+ static void hashEnd(uint8_t out[32]) { mbedtls_sha256_finish(&shaCtx, out); mbedtls_sha256_free(&shaCtx); }
+ static bool flashBegin(uint32_t n) { return Update.begin(n, U_FLASH); }
+ static bool flashWrite(const uint8_t* p, size_t n) { return Update.write((uint8_t*)p, n) == n; }
+@@ -60,6 +75,7 @@
+ static std::vector<uint8_t> simFlash; static bool simEnded = false;
+ static void hashStart() { SHA256_Init(&shaCtx); }
+ static void hashAdd(const uint8_t* p, size_t n) { SHA256_Update(&shaCtx, p, n); }
++static bool boardOk() { return true; }
+ static void hashEnd(uint8_t out[32]) { SHA256_Final(out, &shaCtx); }
+ static bool flashBegin(uint32_t) { simFlash.clear(); simEnded = false; return true; }
+ static bool flashWrite(const uint8_t* p, size_t n) { simFlash.insert(simFlash.end(), p, p + n); return true; }
+@@ -155,6 +171,7 @@
+       char msg[96]; snprintf(msg, sizeof(msg), "PanoCheck|fw|v1|%s|%s", ver, hex);
+       if (memcmp(h, sha, 32) != 0) fail(E_HASH);
+       else if (!sigVerify(msg, sig)) fail(E_SIGN);
++      else if (!boardOk()) fail(E_SIGN);                  // a file for the other kind of device
+       else if (!flashEnd()) { err = E_END; state = FAILED; }
+       else { state = DONE; restart = true; }
+     }

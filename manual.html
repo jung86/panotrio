@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>파노체크 설명서</title>
+<meta name="description" content="파노체크 앱과 스틱 사용 설명서 (그림)">
+<meta name="theme-color" content="#12151b">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --bg:#12151b; --card:#1b2029; --ink:#e8ebf1; --mute:#9aa3b5; --line:#2b3240; --acc:#e8590c; --ok:#40c057; --mid:#fcc419; --bad:#ff6b6b; --blue:#74c0fc; --tip:#2b2016; }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.65 -apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif; }
+  .top { position:sticky; top:0; z-index:5; background:rgba(18,21,27,.94); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); border-bottom:1px solid var(--line); }
+  .top .in { max-width:640px; margin:0 auto; padding:10px 14px; display:flex; align-items:center; gap:10px; }
+  .back { background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:10px; font-size:22px; width:42px; height:42px; cursor:pointer; text-decoration:none; display:flex; align-items:center; justify-content:center; }
+  .top h1 { font-size:20px; margin:0; flex:1; }
+  main { max-width:640px; margin:0 auto; padding:14px 14px 60px; }
+  .toc { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 8px; }
+  .toc a { background:var(--card); border:1px solid var(--line); border-radius:999px; padding:6px 11px; color:var(--ink); text-decoration:none; font-size:14px; font-weight:700; }
+  .toc a.key { background:var(--acc); border-color:var(--acc); color:#fff; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px 16px; margin:14px 0; scroll-margin-top:70px; }
+  section.key { border:2px solid var(--acc); }
+  h2 { font-size:20px; margin:0 0 8px; }
+  h3 { font-size:16px; margin:16px 0 4px; }
+  p { margin:6px 0; }
+  ul, ol { margin:6px 0; padding-left:20px; }
+  li { margin:3px 0; }
+  .shot { display:block; margin:12px auto 4px; max-width:100%; border-radius:12px; border:1px solid var(--line); }
+  .shot.half { max-width:min(100%, 330px); }
+  .vbox { margin:12px auto 10px; max-width:300px; scroll-margin-top:70px; }
+  .vid { display:block; width:100%; aspect-ratio:720/1558; border-radius:14px; border:2px solid var(--acc); background:#000; }
+  .vcap { text-align:center; color:var(--ink); font-size:14px; font-weight:700; margin:6px 0 0; }
+  .vcap small { display:block; color:var(--mute); font-weight:500; }
+  .vlist { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:8px; }
+  .vlist a { display:block; text-decoration:none; color:var(--ink); font-size:13px; font-weight:700; text-align:center; line-height:1.3; }
+  .vlist img { display:block; width:100%; aspect-ratio:3/4; object-fit:cover; object-position:top; border-radius:10px; border:1px solid var(--line); margin-bottom:4px; }
+  .cap { text-align:center; color:var(--mute); font-size:13px; margin:0 0 8px; }
+  .tip { background:var(--tip); border-radius:10px; padding:10px 12px; font-size:14px; margin:10px 0 4px; }
+  .warn { color:var(--bad); font-weight:700; }
+  .mute { color:var(--mute); font-size:14px; }
+  svg.dia { display:block; width:100%; height:auto; margin:10px 0 4px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; margin-top:6px; }
+  td, th { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--mute); font-weight:600; }
+  .chip { display:inline-block; padding:1px 8px; border-radius:6px; font-weight:800; font-size:13px; color:#111; }
+  .g { background:var(--ok); } .y { background:var(--mid); } .r { background:var(--bad); } .o { background:#ff922b; } .c { background:#3bc9db; }
+  .steps { list-style:none; counter-reset:s; padding:0; }
+  .steps > li { counter-increment:s; position:relative; padding:0 0 10px 38px; }
+  .steps > li::before { content:counter(s); position:absolute; left:0; top:1px; width:26px; height:26px; border-radius:50%; background:var(--acc); color:#fff; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:14px; }
+  .flow { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin:6px 0; }
+  .flow div { border-radius:10px; padding:8px 6px; text-align:center; font-weight:800; font-size:14px; color:#fff; line-height:1.3; position:relative; }
+  .flow small { display:block; font-weight:600; font-size:11px; opacity:.85; }
+  .foot { text-align:center; color:var(--mute); font-size:13px; }
+  .foot a { color:var(--blue); }
+</style>
+</head>
+<body>
+<div class="top"><div class="in">
+  <a class="back" id="back" href="app.html#home" aria-label="앱으로">‹</a>
+  <h1>📖 파노체크 설명서</h1>
+</div></div>
+<main>
+  <div class="toc">
+    <a class="key" href="#s-install">★ 최초 설치</a><a href="#s-start">앱 열기·활성화</a><a href="#s-setup">준비·연결</a><a href="#s-btn">스틱 버튼</a><a class="key" href="#s-rule">★ 작동 기준</a><a href="#s-home">홈 화면</a>
+    <a href="#s-measure">파노측정</a><a href="#s-psu">전원공급기</a><a href="#s-cond">컨디션 점수</a><a href="#s-rec">기록</a><a href="#s-clean">모터클리닝</a>
+    <a href="#s-break">모터길들이기</a><a href="#s-set">설정</a><a href="#s-up">업데이트</a><a href="#s-ios">아이폰</a><a href="#s-faq">문제 해결</a><a href="#s-report">오류·문의</a><a class="key" href="#s-video">🎬 영상</a>
+  </div>
+
+  <!-- ===================================================== videos -->
+  <section id="s-video">
+    <h2>🎬 영상으로 보기</h2>
+    <p class="mute">앱 화면을 녹화한 짧은 안내 영상입니다 (자막, 소리 없음). 누르면 해당 설명으로 가서 재생할 수 있습니다.</p>
+    <div class="vlist">
+      <a href="#v1"><img src="manual/video/1-stick.jpg" alt="" loading="lazy">1. 스틱 연결·파노 측정</a>
+      <a href="#v2"><img src="manual/video/2-psu.jpg" alt="" loading="lazy">2. 전원공급기 연결</a>
+      <a href="#v3"><img src="manual/video/3-cond.jpg" alt="" loading="lazy">3. 컨디션 점수</a>
+      <a href="#v4"><img src="manual/video/4-clean.jpg" alt="" loading="lazy">4. 모터클리닝</a>
+      <a href="#v5"><img src="manual/video/5-breakin.jpg" alt="" loading="lazy">5. 모터길들이기</a>
+      <a href="#v6"><img src="manual/video/6-records.jpg" alt="" loading="lazy">6. 기록·비교·CSV</a>
+    </div>
+  </section>
+
+  <!-- ===================================================== install -->
+  <section id="s-install" class="key">
+    <h2>1. 최초 설치 (처음 한 번)</h2>
+    <p>새 스틱에는 파노체크 프로그램(펌웨어)을 <b>USB로 한 번</b> 넣어야 합니다. 그 다음부터는 앱에서 <b>블루투스로 업데이트</b>됩니다.</p>
+    <h3>준비물</h3>
+    <ul>
+      <li>M5StickS3 · M5StickC Plus2 스틱 또는 <b>M5Stack CoreS3</b>, <b>데이터가 되는 USB-C 선</b> (충전 전용 선은 안 됨)</li>
+      <li><b>안드로이드폰·태블릿</b>(크롬) 또는 <b>컴퓨터</b>(윈도우·맥의 크롬·엣지). 아이폰은 설치가 안 됩니다.</li>
+    </ul>
+    <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:16px;margin:12px 0 4px;text-align:center">
+      <figure style="margin:0;width:130px"><img src="manual/qr-install-phone.png" alt="폰·태블릿 설치 화면 QR" width="124" height="124" style="display:block;margin:0 auto;border-radius:6px;background:#fff;padding:6px" loading="lazy"><figcaption style="font-size:13px;margin-top:4px"><b>폰·태블릿으로 설치</b><br><span style="opacity:.7">안드로이드 크롬 [폰으로 설치] 화면</span></figcaption></figure>
+      <figure style="margin:0;width:130px"><img src="manual/qr-install.png" alt="설치 페이지 QR" width="124" height="124" style="display:block;margin:0 auto;border-radius:6px;background:#fff;padding:6px" loading="lazy"><figcaption style="font-size:13px;margin-top:4px"><b>설치 페이지</b><br><span style="opacity:.7">jung86.github.io/panotrio</span></figcaption></figure>
+    </div>
+    <p class="cap">휴대폰 카메라로 찍으면 설치 페이지가 열립니다.</p>
+    <h3>📱 안드로이드폰: 앱에서 케이블로 설치 (가장 쉬움)</h3>
+    <ol class="steps">
+      <li>폰 <b>크롬</b>에서 <a href="app.html" style="color:var(--blue)">파노체크 앱</a>을 열고 홈 <b>[업데이트]</b> → <b>[케이블로 설치]</b>.</li>
+      <li>스틱을 <b>USB-C 데이터선</b>으로 폰에 꽂습니다. (C-C 선, 또는 OTG 젠더)</li>
+      <li><b>처음 한 번만</b> 크롬이 목록을 띄웁니다. <b>[스틱 고르기]</b> → 스틱(USB JTAG / USB Single Serial) 선택 → <b>허용</b>. 다음부터는 <b>꽂기만 하면</b> 바로 설치가 시작됩니다.</li>
+      <li><b>M5StickC Plus2</b>는 버튼을 누를 필요가 없습니다. <b>M5StickS3</b>는 화면에 "옆면 전원 버튼을 2초 누르세요"가 나오면 그때 눌러 <b>초록 불이 깜빡이면</b> 손을 뗍니다. 설치가 저절로 이어집니다.</li>
+      <li>"설치 끝"이 나오면 선을 빼고 <b>전원 버튼을 한 번</b> 눌러 켠 뒤 [스틱 연결].</li>
+    </ol>
+    <img class="shot half" src="manual/usb-install.jpg" alt="앱의 케이블로 설치 창" loading="lazy">
+    <p class="cap">앱 안의 케이블 설치 창. 설치 중에는 선을 빼지 마세요.</p>
+    <h3>📱 안드로이드폰: 설치 페이지로 설치</h3>
+    <ol class="steps">
+      <li>폰 <b>크롬</b>에서 <a href="./" data-install style="color:var(--blue)">jung86.github.io/panotrio</a> 를 열고 스틱을 꽂습니다.</li>
+      <li>M5StickS3는 <b>옆면 전원 버튼을 약 2초</b> 눌러 <b>초록 불이 깜빡이게</b> 합니다 (Plus2는 필요 없음).</li>
+      <li><b>[폰으로 설치]</b> → 목록에서 스틱 선택 → <b>허용</b>. 막대가 끝까지 차고 "✅ 설치 끝"이 나오면 끝.</li>
+    </ol>
+    <img class="shot half" src="manual/install-phone.jpg" alt="폰으로 설치 화면" loading="lazy">
+    <p class="cap">폰에 따라 USB 기기를 못 잡는 경우가 있습니다. 그럴 땐 컴퓨터로 설치하세요.</p>
+    <div class="tip"><b>안드로이드 태블릿</b>: 태블릿 크롬은 처음부터 「데스크톱 사이트」로 열려서 컴퓨터용 화면이 나올 수 있습니다. 설치 페이지의 <b>[폰·태블릿이면 여기]</b>를 누르거나, 위 왼쪽 QR(<b>폰·태블릿으로 설치</b>)로 여세요. 반대로 컴퓨터인데 폰 화면이 나오면 <b>[컴퓨터라면 여기]</b>.</div>
+    <h3>💻 컴퓨터로 설치</h3>
+    <ol class="steps">
+      <li>스틱을 USB-C 선으로 컴퓨터에 꽂습니다.</li>
+      <li>크롬이나 엣지에서 <a href="./" data-install style="color:var(--blue)">설치 페이지</a>를 열고 <b>설치 버튼</b> → 목록에서 스틱 포트 선택 → <b>INSTALL</b>. <b>CoreS3</b>는 설치 페이지에서 먼저 <b>[M5Stack CoreS3]</b>를 고릅니다 (StickS3와 같은 칩이라 저절로 구분이 안 됩니다).</li>
+      <li>약 30초 뒤 끝나면 선을 뺍니다.</li>
+    </ol>
+    <div class="tip">이미 쓰던 스틱을 다시 설치해도 <b>활성화와 설정은 그대로</b> 남습니다.</div>
+  </section>
+
+  <!-- ===================================================== start -->
+  <section id="s-start">
+    <h2>2. 앱 열기 · 활성화</h2>
+    <ol class="steps">
+      <li>안드로이드는 <b>크롬</b>에서 <a href="app.html" style="color:var(--blue)">jung86.github.io/panotrio/app.html</a> 을 엽니다. 아이폰은 <a href="#s-ios" style="color:var(--blue)">Bluefy</a> 앱 안에서 엽니다.</li>
+      <li>앱 첫 화면의 <b>[홈 화면에 앱 설치]</b>(또는 크롬 메뉴 ⋮ → 홈 화면에 추가)를 누르면 다음부터 아이콘으로 바로 열립니다.</li>
+      <li><b>활성화</b>: 새 스틱은 잠겨 있습니다. 스틱을 연결한 뒤(<a href="#s-setup" style="color:var(--blue)">3번</a>) 앱의 <b>[활성화 요청 보내기]</b>로 제작자에게 카톡을 보내고, 답장으로 온 <b>활성화 링크</b>를 누른 뒤 스틱을 연결하면 끝납니다.</li>
+    </ol>
+    <h3>활성화 QR로 받기</h3>
+    <p>제작자가 링크 대신 <b>활성화 QR 사진</b>을 보내 줄 수도 있습니다 (사진에 이름과 스틱 ID가 적혀 있음). 셋 중 편한 방법으로 하세요.</p>
+    <ul>
+      <li><b>다른 화면에 띄운 QR</b>: 휴대폰 카메라로 찍으면 활성화 링크가 열립니다. 크롬(아이폰은 Bluefy)으로 넘어가면 스틱을 연결하세요.</li>
+      <li><b>앱에서 찍기</b>: 「활성화가 필요한 스틱입니다」 카드의 <b>[활성화 QR 찍기 (카메라)]</b> → QR을 네모 안에 맞추면 바로 활성화됩니다. 카메라가 안 열리면 사진을 찍어 고르는 창이 대신 뜹니다.</li>
+      <li><b>링크 복사</b>: 받은 링크를 복사했다면 <b>[복사한 활성화 링크 붙여넣기]</b>.</li>
+    </ul>
+    <p class="mute">스틱이 아직 연결 안 됐을 때 찍어도 앱이 기억했다가, 연결하면 활성화합니다.</p>
+  </section>
+
+  <!-- ===================================================== setup -->
+  <section id="s-setup">
+    <h2>3. 준비와 연결</h2>
+    <svg class="dia" viewBox="0 0 360 400" role="img" aria-label="연결 구성도" style="max-width:420px;margin:10px auto 4px">
+      <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10z" fill="#9aa3b5"/></marker></defs>
+      <rect x="10" y="10" width="140" height="64" rx="12" fill="#232a36" stroke="#3a4352"/>
+      <text x="80" y="38" fill="#e8ebf1" font-size="17" font-weight="700" text-anchor="middle">PD 충전기</text>
+      <text x="80" y="60" fill="#9aa3b5" font-size="14" text-anchor="middle">65W · 20V</text>
+      <line x1="150" y1="42" x2="198" y2="42" stroke="#9aa3b5" stroke-width="3" marker-end="url(#ar)"/>
+      <rect x="200" y="6" width="150" height="76" rx="12" fill="#232a36" stroke="#e8590c" stroke-width="2"/>
+      <text x="275" y="36" fill="#e8ebf1" font-size="15" font-weight="800" text-anchor="middle">DPS-150 / DPS100</text>
+      <text x="275" y="62" fill="#ffd8a8" font-size="15" text-anchor="middle">전원공급기</text>
+      <path d="M275 84 L275 170" stroke="#ff6b6b" stroke-width="3"/>
+      <text x="282" y="130" fill="#ff8787" font-size="14">모터 전선</text>
+      <rect x="180" y="170" width="120" height="56" rx="10" fill="#495057" stroke="#868e96"/>
+      <text x="240" y="205" fill="#fff" font-size="17" font-weight="800" text-anchor="middle">모터</text>
+      <rect x="304" y="150" width="46" height="84" rx="8" fill="#e8590c"/>
+      <rect x="311" y="160" width="32" height="34" rx="4" fill="#111"/>
+      <text x="327" y="182" fill="#51cf66" font-size="12" font-weight="800" text-anchor="middle">338</text>
+      <text x="327" y="220" fill="#fff" font-size="13" font-weight="800" text-anchor="middle">스틱</text>
+      <rect x="160" y="226" width="196" height="40" rx="8" fill="#343a46"/>
+      <text x="258" y="252" fill="#e8ebf1" font-size="15" font-weight="700" text-anchor="middle">메인터넌스 (스틱 물림)</text>
+      <rect x="20" y="250" width="96" height="130" rx="16" fill="#232a36" stroke="#74c0fc" stroke-width="2"/>
+      <text x="68" y="310" fill="#e8ebf1" font-size="17" font-weight="800" text-anchor="middle">휴대폰</text>
+      <text x="68" y="334" fill="#9aa3b5" font-size="13" text-anchor="middle">파노체크 앱</text>
+      <path d="M68 248 L68 120 Q68 100 100 96 L198 70" fill="none" stroke="#9aa3b5" stroke-width="3" marker-end="url(#ar)"/>
+      <text x="76" y="150" fill="#9aa3b5" font-size="14">USB 데이터선</text>
+      <text x="76" y="170" fill="#9aa3b5" font-size="13">(DPS-150: C ↔ Micro)</text>
+      <path d="M118 330 C 220 340, 320 320, 327 238" fill="none" stroke="#74c0fc" stroke-width="3" stroke-dasharray="7 6"/>
+      <text x="230" y="356" fill="#74c0fc" font-size="15" font-weight="700" text-anchor="middle">블루투스</text>
+    </svg>
+    <p class="cap">스틱은 블루투스로, 전원공급기는 USB 데이터선으로 휴대폰에 연결합니다.</p>
+    <ol class="steps">
+      <li>휴대폰 <b>블루투스</b>와 <b>위치(GPS)</b>를 켭니다. 안드로이드는 위치가 꺼져 있으면 스틱을 못 찾습니다.</li>
+      <li>안드로이드는 <b>크롬</b>으로 엽니다. 삼성 인터넷·카톡 안 브라우저는 안 됩니다. 아이폰은 <a href="#s-ios" style="color:var(--blue)">Bluefy</a>.</li>
+      <li>스틱을 켜고 앱의 <b>[스틱 연결 (블루투스)]</b> → <b>파노체크-XXXXXXXX</b>(이름을 정했으면 <b>파노체크-이름</b>)를 고릅니다. 한 번 연결해 두면 다음부터는 <b>앱을 열 때 저절로</b> 붙습니다 (브라우저가 지원할 때. 안 붙으면 버튼을 누르세요).</li>
+      <li>(선택) 전원공급기는 휴대폰 USB-C ↔ DPS-150 <b>Micro USB</b>(DPS100은 PC COMM 단자) 데이터선으로 잇고, 파노측정 화면의 <b>⚡ [연결]</b>을 누릅니다.</li>
+    </ol>
+    <h3 id="s-btn">🕹 스틱 버튼</h3>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:10px 0 4px">
+      <figure style="margin:0;flex:1 1 160px;max-width:220px">
+      <svg viewBox="0 0 220 170" role="img" aria-label="M5StickS3 버튼 위치" style="width:100%">
+        <text x="110" y="16" fill="#e8ebf1" font-size="15" font-weight="800" text-anchor="middle">M5StickS3</text>
+        <rect x="70" y="28" width="80" height="120" rx="12" fill="#e8590c"/>
+        <rect x="80" y="38" width="60" height="64" rx="5" fill="#111"/>
+        <text x="110" y="76" fill="#51cf66" font-size="15" font-weight="800" text-anchor="middle">338</text>
+        <rect x="92" y="112" width="36" height="20" rx="5" fill="#f1f1f1"/>
+        <text x="110" y="127" fill="#111" font-size="13" font-weight="800" text-anchor="middle">A</text>
+        <rect x="150" y="56" width="8" height="30" rx="3" fill="#f1f1f1"/>
+        <text x="164" y="76" fill="#e8ebf1" font-size="13" font-weight="700">B</text>
+        <rect x="62" y="56" width="8" height="30" rx="3" fill="#9aa3b5"/>
+        <text x="56" y="70" fill="#e8ebf1" font-size="13" font-weight="700" text-anchor="end">전원</text>
+        <text x="56" y="86" fill="#9aa3b5" font-size="11" text-anchor="end">옆면</text>
+        <text x="110" y="166" fill="#9aa3b5" font-size="12" text-anchor="middle">A = 화면 아래 앞 버튼</text>
+      </svg></figure>
+      <figure style="margin:0;flex:1 1 160px;max-width:220px">
+      <svg viewBox="0 0 220 170" role="img" aria-label="M5StickC Plus2 버튼 위치" style="width:100%">
+        <text x="110" y="16" fill="#e8ebf1" font-size="15" font-weight="800" text-anchor="middle">M5StickC Plus2</text>
+        <rect x="70" y="28" width="80" height="120" rx="12" fill="#c92a2a"/>
+        <rect x="80" y="38" width="60" height="64" rx="5" fill="#111"/>
+        <text x="110" y="76" fill="#51cf66" font-size="15" font-weight="800" text-anchor="middle">338</text>
+        <rect x="92" y="112" width="36" height="20" rx="5" fill="#f1f1f1"/>
+        <text x="110" y="127" fill="#111" font-size="13" font-weight="800" text-anchor="middle">A</text>
+        <rect x="150" y="56" width="8" height="30" rx="3" fill="#f1f1f1"/>
+        <text x="164" y="76" fill="#e8ebf1" font-size="13" font-weight="700">B</text>
+        <rect x="62" y="56" width="8" height="30" rx="3" fill="#9aa3b5"/>
+        <text x="56" y="70" fill="#e8ebf1" font-size="13" font-weight="700" text-anchor="end">전원</text>
+        <text x="56" y="86" fill="#9aa3b5" font-size="11" text-anchor="end">옆면</text>
+        <text x="110" y="166" fill="#9aa3b5" font-size="12" text-anchor="middle">A = 화면 아래 M5 버튼</text>
+      </svg></figure>
+    </div>
+    <p class="cap">두 스틱 모두 앞 A, 옆 B, 반대쪽 옆면에 전원 버튼이 있고 A·B 기능은 같습니다. 다른 점은 아래 「스틱별」 표를 보세요.</p>
+    <table>
+      <tr><th>버튼</th><th>하는 일</th></tr>
+      <tr><td style="white-space:nowrap"><b>전원</b> 한 번</td><td>스틱 켜기 (S3·Plus2 같음)</td></tr>
+      <tr><td style="white-space:nowrap"><b>A</b> 짧게</td><td>모드 바꾸기: 진동 → 소리 → 진동+소리</td></tr>
+      <tr><td style="white-space:nowrap"><b>B</b> 짧게</td><td>범위 바꾸기: AUTO → LOW → WIDE</td></tr>
+      <tr><td style="white-space:nowrap"><b>B</b> 1초 길게</td><td>화면 위아래 돌리기 (스틱을 거꾸로 물렸을 때)</td></tr>
+      <tr><td style="white-space:nowrap"><b>A</b> 3초 길게</td><td><b>스틱 끄기</b>. 펌웨어 3.1부터 누르고 있는 동안 화면에 <b>HOLD: POWER OFF 2.4s</b>처럼 남은 시간이 나옵니다. 중간에 떼면 안 꺼집니다</td></tr>
+      <tr><td style="white-space:nowrap"><b>A + B</b> 함께 3초</td><td>블루투스 잠금 풀기 (화면에 BT LOCK REMOVED)</td></tr>
+    </table>
+    <ul>
+      <li>화면이 어두워져(대기) 있을 때 <b>처음 누른 한 번은 화면만 켭니다</b>. 모드·범위는 바뀌지 않습니다. 스틱에 점수가 크게 떠 있을 때도 한 번 누르면 점수만 닫힙니다.</li>
+      <li>앱에서 끄기: 펌웨어 3.1 스틱이면 앱 <b>설정 → 자동 꺼짐</b> 아래 <b>[스틱 지금 끄기]</b>로도 끌 수 있습니다 (확인 창이 한 번 나옵니다).</li>
+      <li>USB에 꽂혀 있으면 A 3초나 [스틱 지금 끄기]를 해도 전원이 계속 들어와 꺼지지 않을 수 있습니다.</li>
+      <li>활성화 전(화면에 ID만 나올 때)에는 B 1초(화면 돌리기)와 A 3초(끄기)만 됩니다.</li>
+    </ul>
+    <h4 style="margin:14px 0 6px">스틱별로 다른 점</h4>
+    <table>
+      <tr><th></th><th>M5StickS3</th><th>M5StickC Plus2</th></tr>
+      <tr><td style="white-space:nowrap"><b>켜기</b></td><td>옆면 전원 버튼 한 번</td><td>옆면 전원 버튼 한 번</td></tr>
+      <tr><td style="white-space:nowrap"><b>끄기</b></td><td>A 3초 (HOLD: POWER OFF 남은 시간 표시) 또는 앱 [스틱 지금 끄기]</td><td>A 3초 (HOLD: POWER OFF 남은 시간 표시) 또는 앱 [스틱 지금 끄기]</td></tr>
+      <tr><td style="white-space:nowrap"><b>안 꺼질 때</b></td><td>USB를 빼고 다시 A 3초</td><td>USB를 빼고 다시 A 3초. 그래도 안 되면 전원 버튼 6초 (강제 끄기)</td></tr>
+      <tr><td style="white-space:nowrap"><b>USB 설치</b></td><td>"옆면 전원 버튼 2초"가 나오면 눌러 <b>초록 불이 깜빡이면</b> 뗌 (다운로드 모드)</td><td>버튼 누를 필요 없음</td></tr>
+    </table>
+  </section>
+  <!-- ===================================================== rule -->
+  <section id="s-rule" class="key">
+    <h2>4. ★ 작동 기준 (언제 측정되나요?)</h2>
+    <ol class="steps">
+      <li><b>스틱을 메인터넌스에 물립니다.</b> 모터 가까이, 흔들리지 않게 단단히 고정해야 진동이 정확히 전해집니다.</li>
+      <li><b>모터를 돌립니다.</b> 스틱이 <b>진동 감도</b>(기본 40 mg)보다 센 진동을 연속으로 느끼면 "모터가 돈다"고 인식합니다.</li>
+      <li><b>측정 대기 시간</b>(기본 2.5초) 동안 진동이 <b>계속</b> 충분히 있어야 측정을 시작합니다. 스틱 화면에 <b>MEASURING 2.5 s</b>처럼 남은 시간이 줄어듭니다.</li>
+      <li>대기 중 진동이 끊기면(약 1.5초) <b>처음으로 돌아가</b> 다시 기다립니다. 모터가 켜질 때의 흔들림은 재지 않으려는 것입니다.</li>
+      <li>측정이 끝나면 파노(Hz)가 나오고, 모터가 같은 속도로 도는 동안 계속 새로 잽니다.</li>
+      <li>모터가 멈추거나 속도가 바뀌면 <b>HOLD</b>: 마지막 값이 화면에 남습니다.</li>
+      <li><b>진동+소리</b> 모드(펌웨어 2.9 이상)에서는 파노가 약 ±7% 안에서 흔들리는 건 같은 속도로 봅니다. 2초 넘게 계속 벗어나야 HOLD가 되므로, 스틱이 조금 덜 단단히 물려도 자꾸 다시 재지 않습니다.</li>
+    </ol>
+    <svg class="dia" viewBox="0 0 640 110" role="img" aria-label="진동 그림" style="margin-bottom:0">
+      <line x1="0" y1="70" x2="640" y2="70" stroke="#3a4352"/>
+      <line x1="0" y1="40" x2="640" y2="40" stroke="#ff922b" stroke-dasharray="6 5" stroke-width="2"/>
+      <path d="M0 70 L100 68 L120 66 L130 70" stroke="#9aa3b5" fill="none" stroke-width="3"/>
+      <path id="vib" d="" stroke="#ff922b" fill="none" stroke-width="2.4"/>
+      <path d="M520 70 L640 70" stroke="#9aa3b5" fill="none" stroke-width="3"/>
+    </svg>
+    <div class="flow">
+      <div style="background:#343a46">대기<small>WAIT FOR MOTOR</small></div>
+      <div style="background:#3bc9db;color:#111">진동 인식<small>진동 감도 넘음</small></div>
+      <div style="background:#fcc419;color:#111">측정 대기 시간<small>MEASURING 2.5 s</small></div>
+      <div style="background:#e8590c">측정</div>
+      <div style="background:#2b8a3e">결과 · 계속 갱신<small>338.2 Hz</small></div>
+      <div style="background:#495057">HOLD<small>모터 멈춤 · 마지막 값</small></div>
+    </div>
+    <p class="cap">주황 점선 = 진동 감도. 노란 칸(대기 시간) 동안 진동이 끊기면 다시 "대기"로 돌아갑니다.</p>
+    <div class="tip">
+      <b>측정 대기 시간</b>은 설정에서 <b>0~5초</b>로 바꿀 수 있습니다. <b>0초</b>는 진동을 인식하자마자 바로 잽니다(스틱 펌웨어 2.6 이상). 모터가 처음 켜질 때 값이 튀면 대기 시간을 늘리세요.<br>
+      약한 진동에도 시작되면 <b>진동 감도</b> 숫자를 올리고(둔감), 모터가 돌아도 시작이 안 되면 내리세요(민감).
+    </div>
+  </section>
+  <!-- ===================================================== home -->
+  <section id="s-home">
+    <h2>5. 홈 화면</h2>
+    <img class="shot half" src="manual/home.jpg" alt="홈 화면" loading="lazy">
+    <ul>
+      <li><b>스틱 연결</b>: 맨 위 상태 표시가 "연결됨"으로 바뀝니다.</li>
+      <li><b>파노측정</b>: 파노·전원공급기·컨디션 점수·기록을 한 화면에서.</li>
+      <li><b>모터클리닝 / 모터길들이기</b>: 전원공급기로 자동 운전.</li>
+      <li><b>설정</b>: 스틱 밝기·감도·대기 시간·시계 등.</li>
+      <li><b>기록 · 비교</b>: 모터별 점수 변화·순위·결과 카드 공유.</li>
+      <li>아래 작은 칸 세 개: <b>설명서</b>(지금 이 페이지) · <b>업데이트</b>(스틱 펌웨어를 블루투스로 업데이트하거나 USB로 처음 설치) · <b>문의</b>(무슨 문제인지 적어 제작자에게 보내기, 카톡으로 보내기도 이 창에서 · <a href="#s-report" style="color:var(--blue)">16번</a>).</li>
+    </ul>
+    <p class="mute">새 펌웨어가 있으면 연결 버튼 아래에 주황 테두리 알림 상자가 나옵니다. <b>[알림 받기]</b>를 눌러 두면 새 버전이 나올 때 폰 알림도 옵니다 (→ <a href="#s-up" style="color:var(--blue)">업데이트</a>).</p>
+  </section>
+  <!-- ===================================================== measure -->
+  <section id="s-measure">
+    <h2>6. 파노측정</h2>
+    <div class="vbox" id="v1"><video class="vid" src="manual/video/1-stick.mp4" poster="manual/video/1-stick.jpg" controls playsinline preload="none"></video><p class="vcap">🎬 영상 1. 스틱 연결 · 파노 측정<small>47초 · 블루투스 연결, 측정, HOLD, 범위 LOW</small></p></div>
+    <img class="shot" src="manual/m-big.jpg" alt="파노 큰 숫자" loading="lazy">
+    <p class="cap">큰 숫자 = 파노(Hz), 아래 = rpm, 진동·소리 값, 맨 아래 상태</p>
+    <table>
+      <tr><th>상태</th><th>뜻</th></tr>
+      <tr><td><span class="chip g">MATCH</span></td><td>진동과 소리 값이 맞음. 가장 믿을 만한 값</td></tr>
+      <tr><td><span class="chip g">VIB OK</span> <span class="chip g">MIC OK</span></td><td>진동만 / 소리만 모드에서 잘 잡힘</td></tr>
+      <tr><td><span class="chip y">CLOSE</span> <span class="chip y">MATCH?</span></td><td>비슷하지만 조금 다름. 한 번 더 확인</td></tr>
+      <tr><td><span class="chip y">MIC WEAK</span></td><td>소리가 약함. 스틱을 모터 가까이</td></tr>
+      <tr><td><span class="chip o">VIB ONLY</span></td><td>소리는 못 잡고 진동만으로 낸 값</td></tr>
+    </table>
+    <img class="shot" src="manual/m-mode.jpg" alt="모드와 범위" loading="lazy">
+    <ul>
+      <li><b>모드</b>: 진동 / 소리 / <b>진동+소리</b>(추천).</li>
+      <li><b>범위</b>: <b>AUTO</b> 250~700 Hz(보통 모터), <b>LOW</b> 40~260 Hz(느린 모터), <b>WIDE</b> 40~700 Hz. 모터클리닝과 낮은 전압 길들이기는 앱이 잠깐 WIDE로 바꿨다가 끝나면 되돌립니다 (<a href="#s-clean" style="color:var(--blue)">10번</a>).</li>
+      <li><b>↺ 측정 초기화</b>: 지난 결과를 지우고 다시 대기.</li>
+    </ul>
+    <img class="shot" src="manual/m-chart.jpg" alt="최근 60초 그래프" loading="lazy">
+    <p class="cap">최근 60초 그래프: 흰색 파노, 회색 진동·소리(진하기가 다름). 선이 평평할수록 모터가 고르게 돕니다.</p>
+  </section>
+  <!-- ===================================================== psu -->
+  <section id="s-psu">
+    <h2>7. ⚡ 전원공급기 · 정역</h2>
+    <div class="vbox" id="v2"><video class="vid" src="manual/video/2-psu.mp4" poster="manual/video/2-psu.jpg" controls playsinline preload="none"></video><p class="vcap">🎬 영상 2. 전원공급기 연결<small>57초 · DPS-150, DPS100 (첫 목록에 없을 때)</small></p></div>
+    <img class="shot half" src="manual/m-psu.jpg" alt="전원공급기 카드" loading="lazy">
+    <h3>전원공급기 연결 (DPS-150 / DPS100)</h3>
+    <table>
+      <tr><th></th><th>DPS-150</th><th>DPS100</th></tr>
+      <tr><td>데이터 단자</td><td><b>Micro USB</b></td><td><b>PC COMM</b></td></tr>
+      <tr><td>선</td><td>휴대폰 USB-C ↔ Micro USB 데이터선</td><td>휴대폰 USB-C ↔ PC COMM 단자에 맞는 데이터선 (제품에 안 들어 있음)</td></tr>
+      <tr><td>전원</td><td colspan="2">PD 충전기(65W 이상, 20V)를 <b>PD IN</b>(USB-C)에. 입력은 하나만.</td></tr>
+      <tr><td>목록</td><td>첫 목록에 나옴</td><td>첫 목록에 없을 수 있음 → 닫으면 전체 목록</td></tr>
+    </table>
+    <svg class="dia" viewBox="0 0 360 150" role="img" aria-label="연결 목록 고르는 순서" style="max-width:420px;margin:12px auto 4px">
+      <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10z" fill="#9aa3b5"/></marker></defs>
+      <rect x="6" y="20" width="100" height="56" rx="10" fill="#e8590c"/>
+      <text x="56" y="45" fill="#fff" font-size="15" font-weight="800" text-anchor="middle">⚡ [연결]</text>
+      <text x="56" y="65" fill="#ffe8cc" font-size="12" text-anchor="middle">파노측정 화면</text>
+      <line x1="108" y1="48" x2="128" y2="48" stroke="#9aa3b5" stroke-width="3" marker-end="url(#ar2)"/>
+      <rect x="130" y="10" width="104" height="76" rx="10" fill="#232a36" stroke="#3a4352"/>
+      <text x="182" y="32" fill="#e8ebf1" font-size="13" font-weight="800" text-anchor="middle">첫 목록</text>
+      <text x="182" y="52" fill="#51cf66" font-size="12" text-anchor="middle">DPS-150 고르기</text>
+      <text x="182" y="72" fill="#9aa3b5" font-size="12" text-anchor="middle">없으면 [취소]</text>
+      <line x1="236" y1="48" x2="252" y2="48" stroke="#9aa3b5" stroke-width="3" marker-end="url(#ar2)"/>
+      <rect x="254" y="10" width="100" height="76" rx="10" fill="#232a36" stroke="#74c0fc" stroke-width="2"/>
+      <text x="304" y="32" fill="#e8ebf1" font-size="13" font-weight="800" text-anchor="middle">전체 목록</text>
+      <text x="304" y="52" fill="#74c0fc" font-size="12" text-anchor="middle">DPS100 고르기</text>
+      <text x="304" y="72" fill="#9aa3b5" font-size="11" text-anchor="middle">(USB Serial 등)</text>
+      <rect x="60" y="104" width="240" height="38" rx="10" fill="#1f3326" stroke="#40c057"/>
+      <text x="180" y="128" fill="#b2f2bb" font-size="14" font-weight="800" text-anchor="middle">"DPS100 · 출력 OFF" + 전압·전류 숫자</text>
+    </svg>
+    <ol class="steps">
+      <li>전원공급기에 PD 충전기를 꽂아 켜고, 데이터선으로 휴대폰(또는 PC)과 잇습니다.</li>
+      <li>파노측정 화면 ⚡ 카드의 <b>[연결]</b>을 누릅니다.</li>
+      <li>첫 목록에 전원공급기가 있으면 고르고 [연결]. <b>DPS100이 안 보이면 [취소]</b>를 누르세요. <b>모든 USB 장치 목록</b>이 다시 뜹니다. 거기서 새로 생긴 장치(USB Serial, COM 포트 등)를 고릅니다.</li>
+      <li>⚡ 카드 위쪽에 <b>"DPS-150 · 출력 OFF"</b> 또는 <b>"DPS100 · 출력 OFF"</b>처럼 이름이 보이고 전압·전류 숫자가 나오면 성공입니다. 한 번 허락하면 다음부터 저절로 연결됩니다.</li>
+    </ol>
+    <div class="tip">"연결은 됐는데 응답이 없습니다"가 나오면 고른 장치가 전원공급기가 아니거나, 그 전원공급기의 통신 방식이 다른 것입니다. 다른 장치를 골라 보고, 그래도 안 되면 알려 주세요. DPS100은 아직 실물로 확인하지 않았습니다. DPS100이면 전류는 5.0 A까지만 보냅니다.</div>
+    <h3>쓰는 법</h3>
+    <ul>
+      <li>위 숫자는 지금 실제 전압·전류·전력입니다.</li>
+      <li><b>전압</b>(0~12 V)과 <b>전류 제한</b>(0.1~5 A)을 −/+로 정합니다. 전류 제한 기본값은 <b>3.0 A</b>입니다.</li>
+      <li>큰 <b>[정방향] [역방향]</b> 버튼으로 방향을 고르고 <b>[출력 켜기]</b>.</li>
+      <li><b>💾 저장</b>: 자주 쓰는 전압·전류를 프리셋으로.</li>
+    </ul>
+    <div class="tip">역방향은 스틱 Grove 단자에 <b>릴레이 보드</b>를 달고, 설정에서 <b>"릴레이 연결됨"</b>을 켜야 쓸 수 있습니다. 전류 제한을 1 A 정도로 낮추면 모터가 안 돌거나 CC에 걸려 "전원 불안정"이 나올 수 있습니다.</div>
+  </section>
+  <!-- ===================================================== condition -->
+  <section id="s-cond">
+    <h2>8. 🩺 모터 컨디션 점수</h2>
+    <div class="vbox" id="v3"><video class="vid" src="manual/video/3-cond.mp4" poster="manual/video/3-cond.jpg" controls playsinline preload="none"></video><p class="vcap">🎬 영상 3. 컨디션 점수<small>49초 · 청소 전 → 청소 후 측정과 비교</small></p></div>
+        <ul>
+      <li>모터가 돌면 앱이 바로 <b>100점 만점</b> 점수를 냅니다.
+        <span class="chip g">85↑ 좋음</span> <span class="chip y">65↑ 보통</span> <span class="chip r">그 아래 점검 필요</span></li>
+      <li>청소 전·후를 둘 다 재면 <b>🧽 비교 표</b>가 나옵니다 (점수, 전류, 회전, 흔들림, 코뮤 상태).</li>
+      <li><span class="chip o">전원 불안정</span> 전압 흔들림·전류 제한(CC)·보호 동작이 있으면 점수를 내지 않습니다. <span class="chip o">측정 불안정</span> 파노가 튀면 스틱을 다시 단단히 물리세요.</li>
+    </ul>
+    <h3>점수는 이렇게 매깁니다</h3>
+    <table>
+      <tr><th>항목</th><th style="white-space:nowrap">만점</th><th>보는 것</th></tr>
+      <tr><td><b>속도</b></td><td>40</td><td>파노가 빠를수록 높음. <b>700 Hz가 만점</b> (예: 350 Hz면 20점)</td></tr>
+      <tr><td><b>코뮤</b></td><td>25</td><td>브러시·정류자 상태. 전류 출렁임(정상 ±3% 이하)과 회전 흔들림(정상 ±0.8% 이하)</td></tr>
+      <tr><td><b>손실</b></td><td>15</td><td>헛돌 때 먹는 전류가 많으면(뻑뻑함·마찰) 감점</td></tr>
+      <tr><td><b>안정</b></td><td>10</td><td>파노가 오르내리는지, 진동·소리 값 차이, 정·역 차이</td></tr>
+      <tr><td style="white-space:nowrap"><b>평소 대비</b></td><td>10</td><td>같은 모터의 예전 기록보다 전류가 늘거나 회전·토크가 줄면 감점</td></tr>
+    </table>
+    <ul>
+      <li>점수 아래 <b>「점수 내역」</b>에 항목마다 몇 점인지(예: 속도 19/40 · 코뮤 25/25)와 깎인 이유가 나옵니다.</li>
+      <li>전원공급기가 없으면 손실·코뮤 전류를, 이전 기록이 없으면 평소 대비를 <b>빼고</b> 나머지를 100점으로 바꿔 냅니다.</li>
+      <li class="warn" style="font-weight:600">속도가 점수에 들어가므로 낮은 전압일수록 점수가 낮습니다. 모터끼리 비교할 땐 같은 전압으로 재세요.</li>
+    </ul>
+    <h3>문제 부위와 할 일</h3>
+    <p>점수 바로 아래에 깎인 점수로 짐작한 <b>문제 부위</b>가 배지로 나옵니다. 노란 배지는 <b>주의</b>, 빨간 배지는 <b>심함</b>. 문제가 없으면 「이상 없음」. 배지 아래 <b>→</b> 줄이 할 일입니다.</p>
+    <table>
+      <tr><th>문제 부위</th><th>이럴 때</th><th>→ 할 일</th></tr>
+      <tr><td><b>브러시·정류자</b></td><td>전류가 튀거나 회전이 흔들림</td><td>모터클리닝을 더 돌리고 정류자를 닦기. 그래도 같으면 브러시 교체</td></tr>
+      <tr><td><b>베어링·마찰</b></td><td>헛도는 전류가 크거나 평소보다 전류가 많음</td><td>베어링에 오일, 축 정렬(피니언·홀더 끼임) 확인</td></tr>
+      <tr><td><b>축·베어링 흔들림</b></td><td>파노가 오르내리거나 진동·소리 값이 다름</td><td>베어링·부싱 교체. 스틱이 단단히 붙어 있는지도 확인</td></tr>
+      <tr><td><b>자석·코일 약화</b></td><td>토크 상수가 처음보다 5% 넘게 떨어짐</td><td>길들이기를 해 보고, 그래도 낮으면 모터 교체</td></tr>
+      <tr><td><b>회전 속도 부족</b></td><td>파노가 낮음 (700 Hz의 60% 아래)</td><td>클리닝·길들이기 후 다시 측정 (전압을 올려 재 보기)</td></tr>
+    </table>
+    <h3>코뮤 상태 · 토크 (전원공급기 연결 때)</h3>
+    <ul>
+      <li><b>코뮤 상태</b>: 100점 기준 <b>좋음 / 마모 시작 / 점검 필요</b>. 전류 출렁임·전류 범위(최소~최대)·회전 흔들림마다 ✓ 또는 몇 점 깎였는지와 판단 문구가 나옵니다.</li>
+      <li><b>토크 상수(Kt)</b>와 <b>Kv</b>(rpm/V), 역기전력, <b>손실 토크</b>(마찰·브러시 저항, 높을수록 뻑뻑함), <b>멈춤 토크</b>·멈춤 전류, <b>최대 출력</b>.</li>
+      <li>그 모터의 첫 기록이 기준이 되어 <b>(기준 +1.9%)</b>처럼 변화가 같이 나옵니다. 모터를 골라 두고 재야 비교됩니다.</li>
+    </ul>
+    <p class="mute">코뮤·토크 값은 전압·전류·파노로 계산한 <b>추정값</b>입니다 (모터 저항은 여러 전압 기록으로 구하고, 모자라면 0.27 Ω로 봄). 같은 모터의 변화를 보는 데 쓰세요.</p>
+    <h3>⏱ 버튼 하나로 측정</h3>
+    <svg class="dia" viewBox="0 0 360 178" role="img" aria-label="버튼 하나로 측정하는 순서" style="max-width:440px;margin:10px auto 4px">
+      <defs><marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10z" fill="#9aa3b5"/></marker></defs>
+      <rect x="6" y="8" width="106" height="64" rx="12" fill="#e8590c"/>
+      <text x="59" y="36" fill="#fff" font-size="15" font-weight="800" text-anchor="middle">🧽 청소 전</text>
+      <text x="59" y="58" fill="#ffe8cc" font-size="13" text-anchor="middle">한 번 누르기</text>
+      <line x1="114" y1="40" x2="128" y2="40" stroke="#9aa3b5" stroke-width="3" marker-end="url(#ar3)"/>
+      <rect x="130" y="8" width="100" height="64" rx="12" fill="#232a36" stroke="#3a4352"/>
+      <text x="180" y="36" fill="#e8ebf1" font-size="14" font-weight="800" text-anchor="middle">출력 켜기</text>
+      <text x="180" y="58" fill="#9aa3b5" font-size="12" text-anchor="middle">(자동)</text>
+      <line x1="232" y1="40" x2="246" y2="40" stroke="#9aa3b5" stroke-width="3" marker-end="url(#ar3)"/>
+      <rect x="248" y="8" width="106" height="64" rx="12" fill="#232a36" stroke="#3a4352"/>
+      <text x="301" y="36" fill="#e8ebf1" font-size="14" font-weight="800" text-anchor="middle">3초 뒤 측정</text>
+      <text x="301" y="58" fill="#9aa3b5" font-size="12" text-anchor="middle">30초 동안</text>
+      <line x1="301" y1="74" x2="301" y2="96" stroke="#9aa3b5" stroke-width="3" marker-end="url(#ar3)"/>
+      <rect x="130" y="100" width="224" height="70" rx="12" fill="#1f3326" stroke="#40c057" stroke-width="2"/>
+      <text x="242" y="128" fill="#b2f2bb" font-size="16" font-weight="800" text-anchor="middle">"92점, 좋음"</text>
+      <text x="242" y="152" fill="#9aa3b5" font-size="13" text-anchor="middle">음성 · 진동 · 스틱 화면으로 알림</text>
+      <line x1="128" y1="135" x2="114" y2="135" stroke="#9aa3b5" stroke-width="3" marker-end="url(#ar3)"/>
+      <rect x="6" y="100" width="106" height="70" rx="12" fill="#232a36" stroke="#3a4352"/>
+      <text x="59" y="130" fill="#e8ebf1" font-size="14" font-weight="800" text-anchor="middle">출력 끄기</text>
+      <text x="59" y="152" fill="#9aa3b5" font-size="12" text-anchor="middle">(자동)</text>
+    </svg>
+    <ol class="steps">
+      <li>스틱을 모터에 물리고, 파노측정 화면 ⚡ 카드에서 <b>전압</b>을 정해 둡니다 (예: 2.0 V).</li>
+      <li>🩺 카드 아래의 큰 버튼 <b>[청소 전]</b>, <b>[청소 후]</b>, <b>[▶ 그냥 측정]</b> 중 하나를 누릅니다.</li>
+      <li>앱이 <b>출력 켜기 → 3초 뒤 측정 → 점수 → 출력 끄기</b>까지 알아서 합니다. 휴대폰을 안 봐도 점수를 <b>소리로 읽어 주고 진동</b>으로 알려 줍니다 (좋음 1번, 보통 2번, 점검 필요 3번).</li>
+      <li>스틱이나 전원공급기가 아직 연결 안 돼 있으면 같은 버튼이 먼저 <b>연결 목록</b>을 띄웁니다. 둘 다 목록을 골라야 하면 한 번 더 누르세요 (브라우저가 한 번에 목록 하나만 허락합니다).</li>
+    </ol>
+    <img class="shot half" src="manual/m-cond.jpg" alt="컨디션 결과: 점수, 문제 부위, 점수 내역, 코뮤·토크" loading="lazy">
+    <p class="cap">측정이 끝난 결과: 점수 → 문제 부위와 할 일 → 점수 내역 → 코뮤·토크.</p>
+    <img class="shot half" src="manual/m-cond-run.jpg" alt="측정 중: 누른 버튼이 빨간 멈추기 버튼으로 바뀜" loading="lazy">
+    <p class="cap">재는 동안 누른 버튼이 <b>■ 멈추기</b>로 바뀝니다. 누르면 바로 멈추고 출력도 끕니다.</p>
+    <ul>
+      <li><b>측정 시간</b>은 15·30(기본)·60초·2분 중에서 고릅니다.</li>
+      <li>출력을 ⚡ 카드에서 <b>직접 켜도</b> 3초 뒤 자동으로 잽니다 (마지막으로 고른 청소 전·후 구분으로). 이때는 끝나도 출력을 끄지 않습니다. 다시 재려면 출력을 껐다 켜거나 전압을 바꾸세요.</li>
+      <li>출력을 켰는데 <b>20초 동안 파노가 안 들어오면</b> 출력을 끄고 알려 줍니다 (스틱이 모터에 안 닿았을 때).</li>
+    </ul>
+    <div class="tip">음성 안내와 진동은 설정 → 앱 설정에서 끌 수 있습니다. 아이폰은 진동이 안 되고, 음성은 앱 화면을 한 번 누른 뒤부터 나옵니다.</div>
+
+    <h3>스틱 화면 (펌웨어 2.6)</h3>
+    <svg class="dia" viewBox="0 0 380 150" role="img" aria-label="스틱 화면에 점수와 파노가 번갈아 표시" style="max-width:460px;margin:10px auto 4px">
+      <rect x="4" y="6" width="150" height="104" rx="12" fill="#000" stroke="#495057" stroke-width="3"/>
+      <text x="79" y="30" fill="#9aa3b5" font-size="14" text-anchor="middle">HOLD</text>
+      <text x="66" y="84" fill="#40c057" font-size="46" font-weight="800" text-anchor="middle">92</text>
+      <text x="124" y="84" fill="#40c057" font-size="18" font-weight="800" text-anchor="middle">PT</text>
+      <text x="79" y="138" fill="#e8ebf1" font-size="15" text-anchor="middle">점수 (등급 색)</text>
+      <text x="190" y="44" fill="#e8590c" font-size="14" font-weight="800" text-anchor="middle">2.5초</text>
+      <path d="M166 58 L212 58" stroke="#e8590c" stroke-width="3"/><path d="M205 51 L214 58 L205 65" fill="none" stroke="#e8590c" stroke-width="3"/>
+      <path d="M214 74 L168 74" stroke="#e8590c" stroke-width="3"/><path d="M175 67 L166 74 L175 81" fill="none" stroke="#e8590c" stroke-width="3"/>
+      <rect x="226" y="6" width="150" height="104" rx="12" fill="#000" stroke="#495057" stroke-width="3"/>
+      <text x="301" y="30" fill="#9aa3b5" font-size="14" text-anchor="middle">HOLD</text>
+      <text x="290" y="82" fill="#fff" font-size="36" font-weight="800" text-anchor="middle">338.2</text>
+      <text x="356" y="82" fill="#fff" font-size="14" font-weight="700" text-anchor="middle">Hz</text>
+      <text x="301" y="138" fill="#e8ebf1" font-size="15" text-anchor="middle">파노</text>
+    </svg>
+    <p class="mute">측정이 끝나 HOLD가 되면 큰 숫자 자리에 <b>점수(PT)</b>와 <b>파노 Hz</b>가 2.5초씩 번갈아 나옵니다. 처음 1초는 파노. 측정 중에는 화면 위쪽에 <b>SCORE 92</b>처럼 작게 나옵니다.</p>
+    <h3>M5Stack CoreS3 화면 (펌웨어 3.4)</h3>
+    <ul>
+      <li>왼쪽 위: 스틱과 같은 측정 화면 (파노 큰 숫자, 상태).</li>
+      <li>오른쪽 칸: 점수를 등급 색으로. <b>LIVE</b> = 앱이 보내는 지금 점수, <b>CHECK</b> = 컨디션 측정 결과(10분), <b>LAST</b> = 마지막 점수(10분).</li>
+      <li>가운데 아래: <b>최근 60초 파노 그래프</b>.</li>
+      <li>맨 아래 터치 버튼 <b>A</b>(왼쪽) = 스틱 A 버튼(모드), <b>B</b>(가운데) = 스틱 B 버튼(범위). 화면을 만지면 깨어납니다.</li>
+    </ul>
+    <p class="mute">잠겨 있거나 업데이트 중일 땐 점수·그래프가 숨겨집니다.</p>
+  </section>
+  <!-- ===================================================== records -->
+  <section id="s-rec">
+    <h2>9. 기록</h2>
+    <div class="vbox" id="v6"><video class="vid" src="manual/video/6-records.mp4" poster="manual/video/6-records.jpg" controls playsinline preload="none"></video><p class="vcap">🎬 영상 6. 기록 · 비교 · CSV<small>42초 · 모터 순위, 점수 그래프, 공유, CSV</small></p></div>
+    <img class="shot half" src="manual/m-recs.jpg" alt="기록" loading="lazy">
+    <ul>
+      <li><b>모터</b>를 고르면 그 모터 이름으로 저장됩니다. <b>✎</b>로 모터 추가·이름 바꾸기.</li>
+      <li>"확실한 결과가 나올 때마다 자동 기록"을 켜 두면 알아서 쌓입니다. <b>＋ 지금 값</b>은 손으로 저장.</li>
+      <li>기록마다 시간·rpm·전압·전류·방향과 <b>🩺 점수 칩</b>이 붙습니다. 메모를 눌러 글을 남길 수 있습니다.</li>
+      <li><b>CSV 저장</b>: 엑셀로 열 수 있는 파일로 내보냅니다 (점수·등급 열 포함).</li>
+    </ul>
+    <p class="mute">기록은 이 휴대폰에만 저장됩니다. 가끔 CSV로 백업하세요.</p>
+    <h3>📊 기록 · 비교 (홈 타일)</h3>
+    <img class="shot half" src="manual/m-book.jpg" alt="기록 · 비교" loading="lazy">
+    <ul>
+      <li><b>🏆 순위</b>: 모터들을 최근 점수 순으로 보여 줍니다. 위 칩으로 전압을 고르면 같은 전압끼리만 비교합니다.</li>
+      <li>모터를 누르면 <b>📈 점수 변화 그래프</b>(주황 청소 전, 초록 청소 후)와 <b>청소 효과</b>(+점수)가 나옵니다. <b>✎ 이름</b>으로 이름을 붙이거나 바꿉니다.</li>
+      <li><b>📤 결과 카드 공유</b>: 점수·파노·전압·전류가 든 사진 한 장을 카톡 등으로 보냅니다. 컨디션 측정 결과 아래에도 있습니다.</li>
+      <li><b>⚠ 이상 경고</b>: 돌리는 중 전류가 갑자기 25% 넘게 뛰거나 파노가 ±3% 넘게 흔들리면 빨간 알림과 음성으로 "점검하세요"를 알려 줍니다. 설정 → 이상 경고로 끌 수 있습니다.</li>
+    </ul>
+  </section>
+  <!-- ===================================================== clean -->
+  <section id="s-clean">
+    <h2>10. 모터클리닝</h2>
+    <div class="vbox" id="v4"><video class="vid" src="manual/video/4-clean.mp4" poster="manual/video/4-clean.jpg" controls playsinline preload="none"></video><p class="vcap">🎬 영상 4. 모터클리닝<small>40초 · 설정하고 시작 (가운데는 빠르게)</small></p></div>
+    <img class="shot half" src="manual/clean.jpg" alt="모터클리닝 화면" loading="lazy">
+    <ul>
+      <li>맨 위에서 <b>전원공급기 연결 (USB)</b>.</li>
+      <li><b>최소 전압 → 최대 전압 → 최소</b>로 부드럽게 오르내리기를 <b>반복 횟수</b>만큼 합니다. <b>왕복 1회(초)</b>로 빠르기를 정합니다.</li>
+      <li><b>방향</b>: 정방향 / 역방향 / 번갈아 (역방향은 릴레이 필요).</li>
+      <li>화면 아래에서 시작·정지와 진행 상황을 봅니다. 설정은 💾 프리셋으로 저장.</li>
+      <li>파노측정 화면처럼 <b>큰 파노 숫자</b>·rpm·진동·소리·상태와 <b>최근 60초 그래프</b>가 같이 나옵니다.</li>
+      <li>낮은 전압에선 모터가 느려서 AUTO 범위로는 파노가 안 잡히므로, 클리닝 중에는 스틱 범위를 <b>항상 WIDE</b>로 바꿉니다. 끝나면 원래 범위로 돌아갑니다.</li>
+    </ul>
+  </section>
+  <!-- ===================================================== break-in -->
+  <section id="s-break">
+    <h2>11. 모터길들이기</h2>
+    <div class="vbox" id="v5"><video class="vid" src="manual/video/5-breakin.mp4" poster="manual/video/5-breakin.jpg" controls playsinline preload="none"></video><p class="vcap">🎬 영상 5. 모터길들이기<small>55초 · 구간 설정, 목표 파노 도달까지 (가운데는 빠르게)</small></p></div>
+    <img class="shot half" src="manual/breakin.jpg" alt="모터길들이기 화면" loading="lazy">
+    <ul>
+      <li><b>구간</b>마다 전압, 방향(정/역/번갈아), 시간(분·초), 쿨링(분·초)을 정합니다. <b>+ 구간 추가</b>로 최대 10개.</li>
+      <li>한 사이클: 구간 1 → 쿨링 → 구간 2 → … → <b>파노 측정</b> → 사이클 뒤 쉬기.</li>
+      <li><b>🎯 목표 파노</b> 켜기: 목표에 닿으면 자동 정지 (최대 사이클은 안전 한도). 끄기: 정한 횟수만큼 반복.</li>
+      <li>사이클마다 잰 파노가 그래프로 쌓입니다. 구간 사이 전압은 1초에 걸쳐 부드럽게 바뀝니다.</li>
+      <li>클리닝처럼 <b>큰 파노 숫자</b>와 <b>최근 60초 그래프</b>가 보입니다. 구간 전압이 <b>2.0 V 아래</b>면 스틱 범위를 WIDE로 바꿨다가 끝나면 되돌립니다.</li>
+    </ul>
+    <div class="tip">실행 중엔 DPS 보호(OVP/OCP)를 필요한 만큼만 걸고, 끝나면 원래 값으로 돌려놓습니다.</div>
+  </section>
+  <!-- ===================================================== settings -->
+  <section id="s-set">
+    <h2>12. 설정</h2>
+    <p><b>처음 쓰는 휴대폰이나 처음 연결한 스틱은 항상 아래 기본값으로 시작합니다</b> (스틱에도 자동으로 저장). 그다음부터는 스틱을 연결하면 스틱에 저장된 설정을 불러옵니다. 바꾼 뒤 꼭 <b>[스틱에 저장]</b>을 누르세요.</p>
+    <img class="shot half" src="manual/set-wait.jpg" alt="측정 대기 시간 설정" loading="lazy">
+    <table>
+      <tr><th>항목</th><th>기본값</th><th>설명</th></tr>
+      <tr><td>화면 밝기</td><td>67%</td><td>스틱 화면 밝기</td></tr>
+      <tr><td>진동 감도</td><td>40 mg</td><td>이보다 센 진동을 모터로 봄</td></tr>
+      <tr><td>소리 감도</td><td>보통</td><td>소리 값이 안 잡히면 높음</td></tr>
+      <tr><td><b>측정 대기 시간</b></td><td><b>2.5초</b></td><td>진동 인식 뒤 기다리는 시간 (0~5초)</td></tr>
+      <tr><td>빨간 숫자 기준</td><td>550 Hz</td><td>넘으면 숫자가 빨갛게</td></tr>
+      <tr><td>대기 모드 진입</td><td>30초</td><td>모터가 없으면 대기 화면으로</td></tr>
+      <tr><td>자동 꺼짐</td><td>10분</td><td>배터리일 때 꺼짐. 앱이 연결돼 있어도 20분 동안 안 쓰면 꺼짐 (펌웨어 3.0). USB에 꽂혀 있으면 안 꺼짐. 바로 끄려면 아래 <b>[스틱 지금 끄기]</b>(펌웨어 3.1) 또는 스틱 A 버튼 3초 (→ <a href="#s-btn" style="color:var(--blue)">스틱 버튼</a>)</td></tr>
+      <tr><td>대기 중 절전</td><td>켜짐</td><td>모터가 없을 때 마이크를 끄고 진동 센서를 천천히 읽어 배터리를 아낌. 모터가 돌면 바로 다시 켜짐</td></tr>
+    </table>
+    <img class="shot half" src="manual/set-name.jpg" alt="스틱 이름 설정" loading="lazy">
+    <img class="shot half" src="manual/set-clock.jpg" alt="대기 모드 시계 설정" loading="lazy">
+    <ul>
+      <li><b>스틱 이름</b> (설정 맨 위): 활성화된 스틱을 연결하면 이름을 바꿀 수 있습니다 (한글 5자 · 영문 16자). 앱 화면과 <b>블루투스 목록</b>에 「파노체크-이름」으로 나옵니다 (펌웨어 3.0, 연결을 끊은 뒤부터). 처음 이름은 제작자가 등록한 이름입니다.</li>
+      <li><b>🕒 대기 모드 시계</b>: 쉬는 동안 스틱에 시계만 나옵니다. 시간은 앱에 연결할 때 휴대폰에서 받아 옵니다. 12/24시간, 배터리일 때도 표시, 밝기.</li>
+      <li><b>블루투스 잠금</b>: 이 휴대폰에서만 바꿀 수 있게 잠급니다. 풀 땐 스틱 앞(A)·옆(B) 버튼을 함께 3초.</li>
+      <li><b>앱 설정</b>: 연결 알림 진동·소리, <b>측정 결과 음성 안내</b>(기본 켬), <b>측정 결과 진동</b>(기본 켬), <b>앱 열면 스틱 자동 연결</b>(기본 켬), <b>이상 경고</b>(기본 켬: 전류가 갑자기 뛰거나 파노가 크게 흔들리면 알림), <b>업데이트 폰 알림</b>(새 펌웨어·앱이 나오면 폰 알림, 안드로이드), 화면 꺼짐 방지, 릴레이 연결됨.</li>
+      <li>헷갈리면 <b>[기본값으로 되돌리기]</b> → <b>[스틱에 저장]</b>.</li>
+    </ul>
+  </section>
+  <!-- ===================================================== update -->
+  <section id="s-up">
+    <h2>13. 업데이트</h2>
+    <h3>스틱 펌웨어 (블루투스)</h3>
+    <ul>
+      <li>새 버전이 있으면 스틱을 연결할 때 알림이 뜹니다 → <b>[지금 업데이트]</b>.</li>
+      <li>스틱 버전이 너무 오래됐으면 <b>필수 업데이트</b> 창이 뜹니다. 업데이트하기 전에는 기록이 남지 않습니다 (지금은 2.9 미만).</li>
+      <li>언제든 홈 <b>[업데이트]</b>에서 최신인지 확인하고 업데이트할 수 있습니다.</li>
+      <li>지금 최신은 <b>M5StickS3 3.2 · M5StickC Plus2 3.3 · M5Stack CoreS3 3.4</b>입니다 (기종에 맞는 파일이 자동으로 갑니다).</li>
+      <li>2~5분 걸립니다. 배터리 25% 이상(USB에 꽂혀 있으면 상관없음). 끊겨도 90초 안에 다시 연결하면 이어받고, 실패해도 스틱은 원래 버전으로 켜집니다.</li>
+      <li>창 아래 <b>[문제 보내기]</b>로 업데이트가 안 될 때 바로 제작자에게 알릴 수 있습니다.</li>
+      <li>블루투스 업데이트가 안 되는 스틱(2.0 전 버전)과 <b>2.9 이하의 Plus2</b>(몇 초마다 다시 켜져서 블루투스 업데이트가 중간에 끊김)는 <b>[케이블로 설치]</b>로 한 번 설치합니다 (<a href="#s-install" style="color:var(--blue)">1번</a>). 그다음부터는 블루투스로 됩니다. 블루투스 업데이트가 실패한 창에도 [케이블로 설치]가 나옵니다.</li>
+      <li>새 버전이 나오면 <b>폰 알림</b>으로 알려 드립니다 (홈이나 설정에서 [알림 받기], 안드로이드 크롬).</li>
+    </ul>
+    <img class="shot half" src="manual/fw-menu.jpg" alt="업데이트 창" loading="lazy">
+    <h3>앱</h3>
+    <p>앱을 열거나 다른 앱에서 돌아올 때 새 버전을 확인해서 <b>바로 바뀝니다</b> (닫았다 다시 열 필요 없음). 측정·클리닝·길들이기 중이거나 전원공급기 출력이 켜져 있으면 끝난 뒤 앱으로 돌아올 때 바뀝니다. 버전은 설정 맨 아래에 있습니다.</p>
+    <h3>앱을 끄거나 다른 앱으로 갈 때</h3>
+    <ul>
+      <li><b>앱을 닫으면</b> 전원공급기 출력을 먼저 끄고, 스틱·전원공급기 연결을 끊고, 화면 켜짐 유지와 음성을 멈춥니다.</li>
+      <li><b>잠깐 다른 앱(카톡·전화)에 가는 것</b>으로는 하던 측정·클리닝·길들이기가 멈추지 않습니다.</li>
+      <li>아무것도 안 하고 출력도 꺼진 채 <b>3분 넘게 다른 앱에 있으면</b> 연결을 쉬게 하고, 돌아오면 다시 연결합니다.</li>
+      <li>측정 기록과 설정은 지우지 않습니다.</li>
+    </ul>
+  </section>
+
+  <!-- ===================================================== iphone -->
+  <section id="s-ios">
+    <h2>14. 아이폰</h2>
+    <ul>
+      <li>무료 앱 <b>Bluefy</b>를 받아 그 안에서 <b>jung86.github.io/panotrio/app.html</b>을 엽니다.</li>
+      <li>된다: 스틱 연결, 파노측정, 기록, 설정, 활성화, 업데이트, 컨디션 점수(파노만으로).</li>
+      <li class="warn">안 된다: 전원공급기(DPS-150 / DPS100) USB 연결, 모터클리닝, 모터길들이기.</li>
+    </ul>
+    <a href="https://apps.apple.com/kr/app/bluefy/id1492822055" target="_blank" rel="noopener" style="display:inline-block;margin-top:6px;background:var(--acc);color:#fff;font-weight:800;padding:10px 14px;border-radius:10px;text-decoration:none">Bluefy 받기</a>
+  </section>
+  <!-- ===================================================== faq -->
+  <section id="s-faq">
+    <h2>15. 문제 해결</h2>
+    <ul>
+      <li><b>스틱이 목록에 없어요</b>: 블루투스·위치 켜짐, 크롬(아이폰은 Bluefy)인지 확인. 다른 휴대폰에 연결돼 있으면 안 보입니다. 스틱을 껐다 켜기.</li>
+      <li><b>측정이 시작 안 돼요</b>: 스틱을 메인터넌스에 단단히 물렸는지, <b>진동 감도</b>를 낮춰(민감) 보세요. 대기 시간 동안 진동이 끊기면 다시 기다립니다.</li>
+      <li><b>값이 2배로 나와요</b>: 느린 모터는 범위를 <b>LOW</b>로.</li>
+      <li><b>점수가 생각보다 낮아요</b>: 속도(파노 700 Hz 만점)가 점수의 40%라 낮은 전압에선 점수가 낮게 나옵니다. 「점수 내역」에서 어느 항목이 깎였는지 보고, 비교는 같은 전압끼리 하세요.</li>
+      <li><b>점수가 안 나와요</b>: "전원 불안정"이면 전류 제한을 올리거나 전원을 확인, "측정 불안정"이면 스틱을 다시 물리고 재세요.</li>
+      <li><b>DPS-150 / DPS100이 안 보여요</b>: 충전 전용 선이 아닌 <b>데이터선</b>인지, DPS 전원이 켜졌는지 확인하고 다시 꽂기. DPS100은 첫 목록에서 [취소] → 전체 목록에서 고르기 (<a href="#s-psu" style="color:var(--blue)">7번</a>).</li>
+      <li><b>Plus2가 20초쯤마다 끊겼다 붙어요 / 업데이트가 10% 근처에서 멈춰요</b>: 펌웨어 2.9 Plus2의 문제입니다. 앱 [업데이트] → <b>[케이블로 설치]</b>로 최신 버전을 넣으면 고쳐집니다.</li>
+      <li><b>블루투스 목록 이름이 안 바뀌어요</b>: 이름은 연결을 끊은 뒤부터 바뀝니다. 휴대폰이 예전 이름을 기억하면 스틱을 껐다 켜고 다시 찾으세요.</li>
+      <li><b>폰으로 설치가 안 돼요</b>: 데이터선인지 확인하고, S3는 초록 불이 깜빡이는 설치 모드인지 확인한 뒤 선을 뺐다 다시 꽂아 한 번 더. 설치 창의 [기록 보기] → [기록 복사]로 보내 주시면 원인을 볼 수 있습니다. 목록에 스틱이 없거나 계속 실패하면 컴퓨터로 설치하세요 (<a href="#s-install" style="color:var(--blue)">1번</a>).</li>
+      <li><b>새 기능이 안 보여요</b>: 앱을 완전히 닫았다 다시 열기.</li>
+    </ul>
+  </section>
+
+  <!-- ===================================================== report -->
+  <section id="s-report">
+    <h2>16. 오류 · 문의</h2>
+    <ul>
+      <li>홈 <b>[문의]</b>나 업데이트 창의 <b>[문제 보내기]</b>를 누르고, 어떤 문제가 있었는지 짧게 적어 <b>[보내기]</b>.</li>
+      <li>카톡으로 보내고 싶으면 같은 창의 <b>[카톡으로 보내기]</b>: 적은 내용과 앱·펌웨어 버전, 스틱 ID, 마지막 오류를 복사한 뒤 제작자 카톡이 열립니다. 대화창에 붙여넣어 보내세요.</li>
+      <li>앱 오류, 스틱·전원공급기 연결 실패, 펌웨어 업데이트 실패는 <b>저절로</b> 제작자에게 알려집니다. 따로 누를 것은 없습니다.</li>
+    </ul>
+    <img class="shot half" src="manual/report.jpg" alt="문제 보내기 창" loading="lazy">
+    <p class="mute">함께 보내는 것: 앱·펌웨어 버전, 스틱 ID, 휴대폰 종류, 연결 상태, 최근 측정과 화면 메시지. 업데이트 관리와 오류 수정에만 쓰고, 관리자(제작자)만 볼 수 있습니다.</p>
+  </section>
+  <p class="foot">앱 받는 곳(안드로이드·아이폰)은 <a href="download.html">다운로드 페이지</a>에 있습니다.<br>설명서 2026-11-29 · 앱 2026-11-29m · 펌웨어 S3 3.2 · Plus2 3.3 · CoreS3 3.4</p>
+</main>
+<script>
+  (() => { let d = 'M130 70'; for (let x = 136, k = 0; x <= 514; x += 6, k++) d += ` L${x} ${k % 2 ? 98 : 14}`; d += ' L520 70'; const v = document.getElementById('vib'); if (v) v.setAttribute('d', d); })();
+  // back to the app: go back in history when we came from it, otherwise open it
+  document.getElementById('back').onclick = e => {
+    if (document.referrer && /app\.html/.test(document.referrer) && history.length > 1) { e.preventDefault(); history.back(); }
+  };
+  // video list: pictures above load late and push the page, so scroll again once they are in
+  document.querySelectorAll('.vlist a').forEach(a => a.onclick = e => {
+    const t = document.querySelector(a.getAttribute('href')); if (!t) return;
+    e.preventDefault(); history.replaceState(null, '', a.getAttribute('href'));
+    const go = () => t.scrollIntoView({ block: 'start' }); go(); setTimeout(go, 500); setTimeout(go, 1300);
+  });
+</script>
+<script>
+// 안드로이드에서 크롬이 아닌 브라우저(카톡 등)면 설치 페이지 링크를 크롬으로 바로 열기
+(() => {
+  const ua = navigator.userAgent;
+  if (!/Android/i.test(ua)) return;
+  if (navigator.usb && !/KAKAOTALK|NAVER|DaumApps|SamsungBrowser|Line\/|Instagram|FBAN|FBAV|FB_IAB|Whale|EdgA|OPR\/|Firefox|; wv\)|everytimeApp|BAND\//i.test(ua)) return;
+  const base = location.host + location.pathname.replace(/[^/]*$/, '');
+  document.querySelectorAll('a[data-install]').forEach(a => { a.href = 'intent://' + base + '#Intent;scheme=https;package=com.android.chrome;end'; });
+})();
+</script>
+</body>
+</html>

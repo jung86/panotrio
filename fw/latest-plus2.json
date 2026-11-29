@@ -1,0 +1,9 @@
+{
+ "ver": "3.3",
+ "size": 1528896,
+ "sha256": "b875235fd557847621d5918aeecb825ca895c4ac33766af94361d7b6e2416762",
+ "sig": "2SDfbRvMgS99VT-1yMjzi2nAGkeioJOldFcO9TNkYdTTbaCUv2lxbkUOoASj3_G0tLdM2BZ9WYGCh7SPT6MMwQ",
+ "bin": "fw/PanoCheck-P2-3.3.app.bin",
+ "note": "Plus2 블루투스 이름이 파노체크P2-…로 바뀌어 S3와 구분돼요",
+ "min": "3.3"
+}
