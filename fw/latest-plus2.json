@@ -1,9 +1,9 @@
 {
- "ver": "3.5",
- "size": 1529488,
- "sha256": "fc414faec18a9e6e305ac63f73bc7dc75e43eda6e82dece51d877982f6a8b41e",
- "sig": "tE_JEJvI7hhtKwfUdKXJ7WIyeGRmAq0SnDNKH_I3AwXwXMi7oTzYo0cng9_M0iCSYkp46Ebk6BJe33WJIxgRqg",
- "bin": "fw/PanoCheck-P2-3.5.app.bin",
- "note": "측정 화면에 최고 파노(MAX) 표시, A 버튼 두 번=MAX 지우기",
- "min": "3.3"
+ "ver": "3.6",
+ "size": 1531872,
+ "sha256": "39ad157023a05b1ff4d66dd0e0a870383793764b6ff75cf64758abb7c123b00a",
+ "sig": "JVWo6l8PIVdXdS_8sfysur9gr-AeS4NINfYstUyCPmGijZRcMc57Z4uJhsre89fDP0YCHvF8LLcHt5vXrthrRw",
+ "min": "3.3",
+ "bin": "fw/PanoCheck-P2-3.6.app.bin",
+ "note": "모터 종류별 측정 범위(앱이 정한 범위 안에서만 파노 찾기)"
 }
