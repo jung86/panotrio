@@ -1,9 +1,9 @@
 {
- "ver": "3.2",
- "size": 1048688,
- "sha256": "07a36339a89547b4ab5b0b6deb9231585d98ef1b8c94e2a8e8aacbfee55c8a85",
- "sig": "lOXCLtnOgcpAG1dUlRBQTiAfiWIch6YO-UEMqZG8ogryw1bBrxHvp9JAOD-_0UsA-TgrbMO12fpuufiBpghzHA",
- "bin": "fw/PanoCheck-3.2.app.bin",
- "note": "Plus2: 연결 직후나 업데이트 중 10~20초마다 다시 켜지던 것 고침(작업 감시 타이머), 켤 때 배터리 -1% 표시 고침",
+ "ver": "3.5",
+ "size": 1049328,
+ "sha256": "fca88d0f54dff6646e0293f42f30952bb7cda1408080392bf596c2897ac1c8d3",
+ "sig": "TxB1Wk6LK9krhnbM6xs-Q8I1QxYjtL0WhslEBqFuqIWLs8kXkW4bvUz928xBRIJBwWtJ8wJrzBYnqFQ36m_Qkw",
+ "bin": "fw/PanoCheck-3.5.app.bin",
+ "note": "측정 화면에 최고 파노(MAX) 표시, A 버튼 두 번=MAX 지우기",
  "min": "3.2"
 }
