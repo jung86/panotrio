@@ -1,0 +1,361 @@
+--- build-3.5/PanoTrio/PanoTrio.ino	2026-11-30 20:45:12.471579500 +0900
++++ build-3.6/PanoTrio/PanoTrio.ino	2026-12-01 07:53:36.806093900 +0900
+@@ -43,7 +43,7 @@
+ 
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.5";
++static const char* const APP_VER  = "3.6";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -55,6 +55,23 @@
+ static Preferences prefs;
+ static PanoMode    gMode  = MODE_BOTH;
+ static PanoRange   gRange = RANGE_AUTO;
++// ---- motor-type search window (3.6): the app sends a pano window ('W', lo u16 LE, hi u16 LE) and the peak search
++// only looks inside it (all modes), instead of the AUTO / LOW / WIDE range. Not saved: cleared on reboot, on a
++// Bluetooth disconnect, by 'W' 0 0, and by itself when the motor clearly runs but nothing is found inside for 4 s.
++static const uint16_t WIN_MIN_HZ = 40, WIN_MAX_HZ = 700, WIN_MIN_SPAN = 50;
++static uint16_t gWinLo = 0, gWinHi = 0;                  // 0 / 0 = no window
++static bool     gWinAuto = false;                        // the last window was cleared by itself (INFO WX=1 until the next 'W')
++static uint32_t gWinOkMs = 0;                            // last valid peak inside the window
++static inline bool winOn() { return gWinHi != 0; }
++static inline float rangeMin() { return winOn() ? (float)gWinLo : kRanges[gRange].fmin; }   // search limits in use
++static inline float rangeMax() { return winOn() ? (float)gWinHi : kRanges[gRange].fmax; }
++static inline bool rangeLow() { return winOn() ? gWinHi <= 260 : gRange == RANGE_LOW; }     // long windows for slow motors
++static const char* rangeName() {                         // "AUTO" / "LOW" / "WIDE" or the window "320-590"
++  static char b[12];
++  if (!winOn()) return kRanges[gRange].name;
++  snprintf(b, sizeof(b), "%u-%u", (unsigned)gWinLo, (unsigned)gWinHi);
++  return b;
++}
+ static std::atomic<bool> bleConn{ false };         // phone connected over Bluetooth
+ static char gDevId[9]   = "00000000";                // this stick's ID (from its MAC address)
+ static bool gActivated  = false;                     // a valid activation code is stored
+@@ -388,9 +405,9 @@
+   const uint32_t need = (uint32_t)n + (uint32_t)(segments - 1) * (uint32_t)(n / 2);
+   if (!accView(need, x, y, z)) return e;
+   const float snrMin = (segments >= 3) ? 6.5f : (segments == 2) ? 8.0f : 10.0f;
+-  const RangeDef& r = kRanges[gRange];
+-  pano::Estimate e2 = dsp.estimateVib(x, y, z, n, accFs.load(), r.fmin, r.fmax, IMU_LSB_PER_G, snrMin, segments);
++  pano::Estimate e2 = dsp.estimateVib(x, y, z, n, accFs.load(), rangeMin(), rangeMax(), IMU_LSB_PER_G, snrMin, segments);
+   if (e2.level < VIB_MIN_MG) e2.valid = false;          // weak hum from the desk / PC fans is not a motor
++  if (e2.valid && winOn()) gWinOkMs = millis();
+   return e2;
+ }
+ 
+@@ -399,7 +416,9 @@
+   pano::Estimate e;
+   pano::Ring16 x, y, z;
+   if (fc <= 0 || !accView(4096, x, y, z)) return e;
+-  e = dsp.estimateVib(x, y, z, 4096, accFs.load(), fc * 0.97f, fc * 1.03f, IMU_LSB_PER_G, 5.0f, 1);
++  float lo = fc * 0.97f, hi = fc * 1.03f;                // a window set by the app also limits this check
++  if (winOn()) { if (lo < gWinLo) lo = gWinLo; if (hi > gWinHi) hi = gWinHi; if (hi <= lo) return e; }
++  e = dsp.estimateVib(x, y, z, 4096, accFs.load(), lo, hi, IMU_LSB_PER_G, 5.0f, 1);
+   if (e.level < 0.25f * VIB_MIN_MG) e.valid = false;
+   return e;
+ }
+@@ -487,8 +506,9 @@
+   const uint32_t head = micHead.load(std::memory_order_acquire);
+   if (!micOk || head < (uint32_t)len) return e;
+   pano::Ring16 s = { micRing, MIC_CAP - 1, head - (uint32_t)len, 1, 0 };
+-  const RangeDef& r = kRanges[gRange];
+-  return dsp.estimateMic(s, len, MIC_FS, r.fmin, r.fmax);
++  pano::Estimate m = dsp.estimateMic(s, len, MIC_FS, rangeMin(), rangeMax());
++  if (m.valid && winOn()) gWinOkMs = millis();
++  return m;
+ }
+ 
+ // ============================================================================ screen
+@@ -548,7 +568,7 @@
+     M5.Display.setTextColor(cc, TFT_BLACK);
+     M5.Display.drawString(sc, 120, 1);
+     M5.Display.setTextColor(TFT_BLACK, col);
+-  } else M5.Display.drawString(kRanges[gRange].name, 120, 1);
++  } else M5.Display.drawString(rangeName(), 120, 1);   // range, or the app's window "320-590"
+   char b[16];
+   if (gBatt >= 0) snprintf(b, sizeof(b), "%s%d%%", bleConn ? "BT " : "", gBatt); else snprintf(b, sizeof(b), "%s--%%", bleConn ? "BT " : "");
+   M5.Display.setTextDatum(top_right);
+@@ -582,7 +602,9 @@
+   M5.Display.startWrite();
+   if (all) M5.Display.fillScreen(TFT_BLACK);
+   const uint16_t lk = liveKey();
+-  if (all || pBatt != gBatt || pMode != gMode || pRange != gRange || pBle != bleConn || pLive != lk) { drawHeader(); pBatt = gBatt; pMode = gMode; pRange = gRange; pBle = bleConn; pLive = lk; }
++  const uint32_t wk = winOn() ? ((uint32_t)gWinLo << 16 | gWinHi) : 0;   // window shown instead of the range name
++  static uint32_t pWin = 0xFFFFFFFF;
++  if (all || pBatt != gBatt || pMode != gMode || pRange != gRange || pBle != bleConn || pLive != lk || pWin != wk) { drawHeader(); pBatt = gBatt; pMode = gMode; pRange = gRange; pBle = bleConn; pLive = lk; pWin = wk; }
+ 
+   // big pano value only (no rpm), 1.4x seven-segment digits.
+   // Above gHotHz the number turns red and shakes / flashes (drawn off-screen first: no flicker).
+@@ -688,7 +710,7 @@
+ static void logLine(const char* tag, const pano::Estimate& v, const pano::Estimate& m, float fused) {
+   if (!Serial) return;                                   // nobody listening on USB
+   Serial.printf("PANO mode=%s range=%s st=%s fused=%.1f v=%.2f(%d,%.1fmg,snr%.0f) m=%.2f(%d,%.0fdB,x%d) fs=%.1f ovr=%lu err=%lu\n",
+-                kModeNames[gMode], kRanges[gRange].name, tag, fused,
++                kModeNames[gMode], rangeName(), tag, fused,
+                 v.freq, (int)v.valid, v.level, v.snr, m.freq, (int)m.valid, m.level, m.info,
+                 accFs.load(), (unsigned long)imuOverruns.load(), (unsigned long)imuErrors.load());
+ }
+@@ -724,7 +746,7 @@
+   clearMic();
+   if (!imuAddr) { setBig(false, 0, TFT_WHITE); strcpy(sV, "V ---.-"); strcpy(sVl, ""); setStatus("NO IMU", TFT_RED); return; }
+   if (!imuAlive(now)) { setBig(false, 0, TFT_WHITE); strcpy(sV, "V ---.-"); snprintf(sVl, sizeof(sVl), "err %lu", (unsigned long)imuErrors.load()); setStatus("IMU: NO DATA", TFT_RED); return; }
+-  const bool low = (gRange == RANGE_LOW);
++  const bool low = rangeLow();
+   const int n = low ? 4096 : 2048;
+   int seg = 1;
+   if (low) seg = (accCap >= 16384) ? 3 : 2;
+@@ -753,7 +775,7 @@
+   clearVib();
+   if (!micOk) { setBig(false, 0, TFT_WHITE); strcpy(sM, "M ---.-"); strcpy(sMl, ""); setStatus("NO MIC", TFT_RED); return; }
+   if (!micAlive(now)) { setBig(false, 0, TFT_WHITE); strcpy(sM, "M ---.-"); strcpy(sMl, ""); setStatus("MIC: NO DATA", TFT_RED); return; }
+-  const int len = (gRange == RANGE_LOW) ? 16384 : 8192;
++  const int len = rangeLow() ? 16384 : 8192;
+   pano::Estimate m = micEstimate(len);
+   setMic(m);
+   if (steadyReading(m)) {
+@@ -810,7 +832,7 @@
+   }
+   return best;
+ }
+-static pano::Estimate quickVib() { return vibEstimate(gRange == RANGE_LOW ? 2048 : 1024, 1); }   // 1.3 s / 0.64 s window
++static pano::Estimate quickVib() { return vibEstimate(rangeLow() ? 2048 : 1024, 1); }   // 1.3 s / 0.64 s window
+ 
+ // Compares vibration and sound and fills the screen.
+ // Returns true when a vibration value was found (nothing is changed on screen otherwise).
+@@ -834,23 +856,25 @@
+   const float raw = v.freq;
+   if (bsVibHz > 0) {                                     // keep following the same motor line
+     const float h = harmonicOf(v.freq, bsVibHz);
+-    if (h > 0 && fabsf(h - v.freq) > 1.0f) { Serial.printf("HARM fix %.1f -> %.1f\n", v.freq, h); v.freq = h; }
++    // the fix stays inside the range / window
++    if (h > 0 && fabsf(h - v.freq) > 1.0f && h >= rangeMin() && h <= rangeMax()) { Serial.printf("HARM fix %.1f -> %.1f\n", v.freq, h); v.freq = h; }
+   }
+   // sound check: does the sound contain lines at multiples of the vibration frequency,
+   // and which rotation frequency do those lines give?
+   pano::Estimate m = dsp.guidedMic(v.freq, gMicAmp);
+   // (a) the vibration line can be the 2nd / 3rd harmonic (slow motors): the strongest sound line sits at a
+   //     multiple of v/k that is not a multiple of v (so v cannot explain it) -> take v/k
+-  const float fmin = kRanges[gRange].fmin;
++  const float fmin = rangeMin(), fmax = rangeMax();
++  const float fminH = winOn() ? fmin : 0.75f * fmin;     // with a window, v/k must stay inside it
+   pano::Estimate mh, mf; int hk = 0;
+   for (int k = 2; k <= 3; ++k) {
+-    if (v.freq / k < 0.75f * fmin) break;
++    if (v.freq / k < fminH) break;
+     pano::Estimate t = dsp.guidedMic(v.freq / k, gMicAmp);
+     if (t.valid && (t.info % k) != 0 && t.snr > 1.2f * (m.valid ? m.snr : 0.0f) && (!hk || t.snr > mh.snr)) { mh = t; hk = k; }
+   }
+   if (!hk && free.valid && free.info >= 2) {             // the sound on its own says v is k x the motor value
+     for (int k = 2; k <= 3; ++k)
+-      if (fabsf(v.freq / free.freq - k) <= 0.02f * k && free.freq >= 0.75f * fmin) {
++      if (fabsf(v.freq / free.freq - k) <= 0.02f * k && free.freq >= fminH) {
+         pano::Estimate t = dsp.guidedMic(free.freq, gMicAmp);
+         if (t.valid) { mh = t; hk = k; }
+         break;
+@@ -858,12 +882,13 @@
+   }
+   const bool halfSnd = hk > 0;
+   // (b) vibration locked on a side line: the sound alone points at another motor value
+-  const bool sndOther = free.valid && free.info >= 2 && !sameMotorSound(free.freq, v.freq) && free.freq >= fmin && free.freq <= kRanges[gRange].fmax;
++  const bool sndOther = free.valid && free.info >= 2 && !sameMotorSound(free.freq, v.freq) && free.freq >= fmin && free.freq <= fmax;
+   if (sndOther) mf = dsp.guidedMic(free.freq, gMicAmp);
+   // vibration checks last (they reuse the spectrum memory of the sound analysis)
+   if (halfSnd) {
+     pano::Estimate vh = vibAround(v.freq / hk);
+-    if (vh.valid || mh.snr >= 2.0f * (m.valid ? m.snr : 0.0f)) {
++    const float hf = vh.valid ? vh.freq : mh.freq;
++    if ((vh.valid || mh.snr >= 2.0f * (m.valid ? m.snr : 0.0f)) && (!winOn() || (hf >= fmin && hf <= fmax))) {
+       Serial.printf("HALF fix %.1f -> %.1f\n", v.freq, vh.valid ? vh.freq : mh.freq);
+       v.freq = vh.valid ? vh.freq : mh.freq; m = mh;
+     }
+@@ -1064,6 +1089,49 @@
+ //      7 power off after (min, 0 = off), 8 idle power save (0/1), 9 = back to defaults,
+ //      10 standby screen (1 = off, 0 = dimmed)
+ static void bleUpdateInfo(bool notify);
++
++// ---- motor-type search window (see gWinLo): set from the app ('W'), the PC ('WIN lo hi') or cleared by itself
++static void winFresh() { resetBoth(); gLastValidMs = 0; gPrevHz = 0; }   // measure fresh with the new limits
++static void clearWindow(const char* why) {
++  if (!winOn()) { if (Serial) Serial.printf("WIN none (%s)\n", why); return; }
++  gWinLo = 0; gWinHi = 0;
++  winFresh();
++  if (Serial) Serial.printf("WIN cleared (%s), range %s\n", why, kRanges[gRange].name);
++  bleUpdateInfo(true);
++}
++static void setWindow(int lo, int hi, const char* src) {
++  if (lo == 0 && hi == 0) { gWinAuto = false; clearWindow(src); bleUpdateInfo(true); return; }
++  if (lo < WIN_MIN_HZ) lo = WIN_MIN_HZ;
++  if (hi > WIN_MAX_HZ) hi = WIN_MAX_HZ;
++  if (hi - lo < (int)WIN_MIN_SPAN) { if (Serial) Serial.printf("WIN ignored (%s): %d-%d is narrower than %u Hz\n", src, lo, hi, (unsigned)WIN_MIN_SPAN); return; }
++  gWinAuto = false;
++  if (winOn() && gWinLo == lo && gWinHi == hi) { if (Serial) Serial.printf("WIN same %d-%d (%s)\n", lo, hi, src); bleUpdateInfo(true); return; }
++  gWinLo = (uint16_t)lo; gWinHi = (uint16_t)hi; gWinOkMs = millis();
++  winFresh();
++  if (Serial) Serial.printf("WIN set %d-%d (%s)\n", lo, hi, src);
++  bleUpdateInfo(true);
++}
++// The window is wrong for this motor: it clearly runs (a strong vibration line somewhere in 40-700 Hz for 4 s)
++// but nothing valid was found inside the window for 4 s -> clear it and measure like WIDE.
++static void winWatch(uint32_t now) {
++  static uint32_t last = 0, runSince = 0; static uint8_t miss = 0;
++  if (!winOn()) { runSince = 0; miss = 0; return; }
++  if (now - last < 500) return;
++  last = now;
++  pano::Ring16 x, y, z;
++  if (!imuAddr || !accView(1024, x, y, z)) return;
++  const pano::Estimate w = dsp.estimateVib(x, y, z, 1024, accFs.load(), WIN_MIN_HZ, WIN_MAX_HZ, IMU_LSB_PER_G, 10.0f, 1);
++  if (w.valid && w.level >= VIB_MIN_MG) { miss = 0; if (!runSince) runSince = now ? now : 1; }
++  else if (++miss >= 2) runSince = 0;                    // one miss is allowed (a short dip)
++  if (runSince && now - runSince >= 4000 && now - gWinOkMs >= 4000) {
++    char why[64]; snprintf(why, sizeof(why), "auto: no peak in %u-%u for 4 s, motor %.1f Hz", (unsigned)gWinLo, (unsigned)gWinHi, w.freq);
++    runSince = 0; miss = 0;
++    gWinAuto = true;
++    if (gRange != RANGE_WIDE) { gRange = RANGE_WIDE; saveSettings(); }   // fall back to WIDE (40-700 Hz)
++    clearWindow(why);
++    showBanner("WINDOW OFF > WIDE", 0xFA20, 2500);
++  }
++}
+ static void loadUserSettings() {
+   gBright = prefs.getUChar("bright", 170); if (gBright < 10) gBright = 10;
+   VIB_MIN_MG = prefs.getUShort("vibmg", 40);
+@@ -1228,6 +1296,7 @@
+ //     [16..17] vibration mg (uint16)  [18] sound dB (int8)  [19] sound harmonic number
+ //   text characteristic (read, notify): status bar text, up to 20 characters
+ //   command characteristic (write): 'M',0..2 = mode   'R',0..2 = range   'X',0 = reset measuring   'D',0..1 = motor direction relay
++//                                   'W',lo,lo,hi,hi = search window in Hz (u16 LE each, 0 0 = none; 3.6)
+ #ifndef PANO_SIM                                         // (the PC simulator has no Bluetooth)
+ #define PANO_BLE 1
+ #include <BLEDevice.h>
+@@ -1245,11 +1314,12 @@
+ static volatile uint8_t gSetId = 0; static volatile uint16_t gSetVal = 0; static std::atomic<bool> gSetPending{ false };
+ static char gNameIn[18] = ""; static std::atomic<bool> gNamePending{ false }; static bool gNameSerial = false;   // 'N' from the app, handled in loop()
+ static char gBname[17] = "";                             // Bluetooth name the user picked (empty = stick ID)
++static volatile uint16_t gWinInLo = 0, gWinInHi = 0; static std::atomic<bool> gWinPending{ false }, gWinDisc{ false };   // 'W' / disconnect, handled in loop()
+ static volatile uint32_t gKeyVal = 0; static std::atomic<int> gKeyCmd{ 0 };   // 'K' unlock / 'L' set lock                   // (kind << 8) | value, handled in loop()
+ 
+ class PanoServerCb : public BLEServerCallbacks {
+   void onConnect(BLEServer*) override { gUnlocked = (gLockKey == 0); bleConn = true; }
+-  void onDisconnect(BLEServer*) override { bleConn = false; ota::onDisconnect(); BLEDevice::startAdvertising(); }
++  void onDisconnect(BLEServer*) override { gWinPending = false; gWinDisc = true; bleConn = false; ota::onDisconnect(); BLEDevice::startAdvertising(); }
+ };
+ class PanoCmdCb : public BLECharacteristicCallbacks {
+   void onWrite(BLECharacteristic* c) override {
+@@ -1279,6 +1349,9 @@
+       const size_t n = v.length() - 1;
+       for (size_t j = 0; j < n; ++j) gNameIn[j] = v[1 + j];
+       gNameIn[n] = 0; gNamePending = true;
++    } else if (v.length() >= 5 && v[0] == 'W') {          // search window: 'W', lo Hz u16 LE, hi Hz u16 LE (0 0 = none)
++      gWinInLo = (uint16_t)((uint8_t)v[1] | ((uint8_t)v[2] << 8)); gWinInHi = (uint16_t)((uint8_t)v[3] | ((uint8_t)v[4] << 8));
++      gWinPending = true;
+     } else if (v.length() >= 4 && v[0] == 'P') {          // setting: 'P', id, value (16 bit)
+       gSetId = (uint8_t)v[1]; gSetVal = (uint8_t)v[2] | ((uint8_t)v[3] << 8); gSetPending = true;
+     } else if (v.length() >= 2) bleCmd = ((uint8_t)v[0] << 8) | (uint8_t)v[1];
+@@ -1292,17 +1365,21 @@
+ static uint16_t bleMtu() { return (bleSrv && bleConn) ? bleSrv->getPeerMTU(bleSrv->getConnId()) : 23; }
+ 
+ // "ID=3F2A91C4;ACT=1;VER=0.4;RES=OK"
++static bool gInfoPrint = false;                          // serial 'INFO': print the next INFO text
+ static void bleUpdateInfo(bool notify) {
+   if (!bleInfo) return;
+   char hw[48] = "";
+ #if PANO_P2
+   snprintf(hw, sizeof(hw), ";HW=P2;RST=%d;BD=%d;BMV=%d", (int)esp_reset_reason(), (int)M5.getBoard(), gBattMv);
+ #endif
++  char win[32];                                          // WIN=1: 'W' supported; WL=lo-hi while a window is set; WX=1 after it cleared itself
++  snprintf(win, sizeof(win), ";WIN=1%s%s%s", winOn() ? ";WL=" : "", winOn() ? rangeName() : "", gWinAuto ? ";WX=1" : "");
+   char s[360];
+-  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
++  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
+                         gBright, VIB_MIN_MG, (unsigned long)(gWaitMs / 100), gHotHz, gDimS, gOffMin, (int)gSave, (int)gSbOff, gBatt, (int)usb, (int)(gLockKey != 0), (int)gUnlocked, gRvkLv, (int)gDir, (int)gRelayHigh, (int)gClk, (int)gClk12, (int)gClkBat, gClkBr, gMicAmp * 10.0f,
+-                        gBname[0] ? ";BNM=" : "", gBname, hw);
++                        gBname[0] ? ";BNM=" : "", gBname, win, hw);
+   if (len >= (int)sizeof(s) && Serial) Serial.printf("INFO cut (%d)\n", len);
++  if (gInfoPrint && Serial) { gInfoPrint = false; Serial.printf("INFO %s (%u bytes)\n", s, (unsigned)strlen(s)); }
+   bleInfo->setValue((uint8_t*)s, strlen(s));
+   if (notify) bleInfo->notify();
+ }
+@@ -1419,6 +1496,12 @@
+     if (Serial) Serial.printf("BT lock %s\n", gLockKey ? "on" : "off");
+     bleUpdateInfo(true);
+   }
++  if (gWinDisc.exchange(false)) { gWinAuto = false; if (winOn()) clearWindow("disconnect"); }   // the app sends it again after connecting
++  if (gWinPending.exchange(false)) {                       // app: search window (activated stick, unlocked connection)
++    const int lo = gWinInLo, hi = gWinInHi;
++    if (!gActivated || !gUnlocked) { if (Serial) Serial.printf("WIN ignored (%s)\n", gActivated ? "locked" : "not activated"); }
++    else { markActive(); setWindow(lo, hi, "app"); }
++  }
+   static uint32_t last = 0;
+   if (!bleConn || now - last < (gDimmed ? 1000u : 250u)) return;   // 4x a second, once a second in standby
+   last = now;
+@@ -1669,7 +1752,7 @@
+   while (k < n && numRead(p, v)) out[k++] = (int)v;
+   return k;
+ }
+-// serial commands (PC, 115200 baud):  ID   |   MODE 0|1|2   |   RANGE 0|1|2   |   ACT <code>   |   RVK <level> <code>   |   DIR 0|1   |   SET <id> <value>  (same ids as the app)   |   SCORE <grade> <score>  (test)
++// serial commands (PC, 115200 baud):  ID   |   INFO   |   WIN <lo> <hi> | WIN 0 0 | WIN   |   MODE 0|1|2   |   RANGE 0|1|2   |   ACT <code>   |   RVK <level> <code>   |   DIR 0|1   |   SET <id> <value>  (same ids as the app)   |   SCORE <grade> <score>  (test)
+ static void serialService() {
+   static char line[200]; static int n = 0;
+   while (Serial.available() > 0) {
+@@ -1701,6 +1784,16 @@
+       }
+       else if (strncmp(line, "MODE ", 5) == 0) { const int md = numAtoi(line + 5); if (md >= 0 && md < 3) { applyMode((PanoMode)md); if (Serial) Serial.printf("MODE %s\n", kModeNames[gMode]); } }
+       else if (strncmp(line, "RANGE ", 6) == 0) { const int rg = numAtoi(line + 6); if (rg >= 0 && rg < 3) { applyRange((PanoRange)rg); if (Serial) Serial.printf("RANGE %s\n", kRanges[gRange].name); } }
++      else if (strcmp(line, "INFO") == 0) {                 // INFO: the Bluetooth INFO text
++#ifdef PANO_BLE
++        gInfoPrint = true; bleUpdateInfo(false);
++#endif
++      }
++      else if (strncmp(line, "WIN", 3) == 0 && (line[3] == 0 || line[3] == ' ')) {   // WIN lo hi | WIN 0 0 | WIN (show)
++        int iv[2] = { 0 };
++        if (line[3] && numScan(line + 4, iv, 2) == 2) setWindow(iv[0], iv[1], "serial");
++        else if (Serial) Serial.printf("WIN %s (range %s)%s\n", winOn() ? rangeName() : "none", kRanges[gRange].name, gWinAuto ? " auto-cleared" : "");
++      }
+       else if (strncmp(line, "SET ", 4) == 0) { int iv[2] = { 0 }; if (numScan(line + 4, iv, 2) == 2) applySetting(iv[0], iv[1]); }
+       n = 0;
+     } else if (n < (int)sizeof(line) - 1) line[n++] = (char)c;
+@@ -1919,6 +2012,7 @@
+     case MODE_MIC:  stepBoth(now); break;              // sound mode is also started by vibration
+     default:        stepBoth(now); break;
+   }
++  winWatch(now);                                           // app window wrong for this motor: clear it
+ 
+   static uint32_t lastBatt = 0;
+   if (lastBatt == 0 || now - lastBatt > 5000) {
+--- build-3.5-c3/tools/port_cores3.js	2026-11-30 20:40:18.488982000 +0900
++++ build-3.6-c3/tools/port_cores3.js	2026-12-01 07:46:39.131477800 +0900
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.5";', 'static const char* const APP_VER  = "3.5";   // S3, Plus2 and CoreS3')
++rep('static const char* const APP_VER  = "3.6";', 'static const char* const APP_VER  = "3.6";   // S3, Plus2 and CoreS3')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
+ rep('static const int RELAY_PIN_A = PANO_P2 ? 32 : 9, RELAY_PIN_B = PANO_P2 ? 33 : 10;   // Grove: S3 G9/G10, Plus2 G32/G33',
+--- build-3.5/build.sh	2026-11-30 20:40:33.967164000 +0900
++++ build-3.6/build.sh	2026-12-01 07:45:20.782951600 +0900
+@@ -1,13 +1,13 @@
+ #!/bin/bash
+-# builds firmware 3.5 for S3, Plus2 and CoreS3 from build-3.5/PanoTrio (CoreS3: port script on a copy)
++# builds firmware 3.6 for S3, Plus2 and CoreS3 from build-3.6/PanoTrio (CoreS3: port script on a copy)
+ cd "/c/Users/Sung Hi/Documents/motorcleaner"
+-cp build-3.5/PanoTrio/*.ino build-3.5/PanoTrio/*.h build-3.5/PanoTrio/*.c build-3.5-p2/PanoTrio/
+-cp build-3.5/PanoTrio/*.ino build-3.5/PanoTrio/*.h build-3.5/PanoTrio/*.c build-3.5-c3/PanoTrio/
+-node build-3.5-c3/tools/port_cores3.js build-3.5-c3/PanoTrio || exit 1
++cp build-3.6/PanoTrio/*.ino build-3.6/PanoTrio/*.h build-3.6/PanoTrio/*.c build-3.6-p2/PanoTrio/
++cp build-3.6/PanoTrio/*.ino build-3.6/PanoTrio/*.h build-3.6/PanoTrio/*.c build-3.6-c3/PanoTrio/
++node build-3.6-c3/tools/port_cores3.js build-3.6-c3/PanoTrio || exit 1
+ CLI="/c/Users/Sung Hi/AppData/Local/Programs/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe"
+-( "$CLI" compile --fqbn "m5stack:esp32:m5stack_sticks3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=8M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=opi,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path build-3.5/bp --output-dir build-3.5/out build-3.5/PanoTrio > build-3.5/compile.log 2>&1; echo "EXIT $?" >> build-3.5/compile.log ) &
+-( "$CLI" compile --fqbn "m5stack:esp32:m5stack_stickc_plus2:PSRAM=enabled,PartitionScheme=default_8MB" --build-path build-3.5-p2/bp --output-dir build-3.5-p2/out build-3.5-p2/PanoTrio > build-3.5-p2/compile.log 2>&1; echo "EXIT $?" >> build-3.5-p2/compile.log ) &
+-( "$CLI" compile --fqbn "m5stack:esp32:m5stack_cores3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=16M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=enabled,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path build-3.5-c3/bp --output-dir build-3.5-c3/out build-3.5-c3/PanoTrio > build-3.5-c3/compile.log 2>&1; echo "EXIT $?" >> build-3.5-c3/compile.log ) &
++( "$CLI" compile --fqbn "m5stack:esp32:m5stack_sticks3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=8M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=opi,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path build-3.6/bp --output-dir build-3.6/out build-3.6/PanoTrio > build-3.6/compile.log 2>&1; echo "EXIT $?" >> build-3.6/compile.log ) &
++( "$CLI" compile --fqbn "m5stack:esp32:m5stack_stickc_plus2:PSRAM=enabled,PartitionScheme=default_8MB" --build-path build-3.6-p2/bp --output-dir build-3.6-p2/out build-3.6-p2/PanoTrio > build-3.6-p2/compile.log 2>&1; echo "EXIT $?" >> build-3.6-p2/compile.log ) &
++( "$CLI" compile --fqbn "m5stack:esp32:m5stack_cores3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=16M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=enabled,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path build-3.6-c3/bp --output-dir build-3.6-c3/out build-3.6-c3/PanoTrio > build-3.6-c3/compile.log 2>&1; echo "EXIT $?" >> build-3.6-c3/compile.log ) &
+ wait
+-grep -h "error" build-3.5/compile.log build-3.5-p2/compile.log build-3.5-c3/compile.log
+-tail -n 3 build-3.5/compile.log; tail -n 3 build-3.5-p2/compile.log; tail -n 3 build-3.5-c3/compile.log
++grep -h "error" build-3.6/compile.log build-3.6-p2/compile.log build-3.6-c3/compile.log
++tail -n 3 build-3.6/compile.log; tail -n 3 build-3.6-p2/compile.log; tail -n 3 build-3.6-c3/compile.log
