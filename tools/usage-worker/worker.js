@@ -16,6 +16,7 @@
 //   GET /api/sticks·/api/errors·/api/tg, POST /api/tg/link·/api/tg/test·/api/me/tg만 씀(나머지는 제작자만). GET /api/admins, POST /api/admins/add {code, name(제작자가 정한 이름)}, /api/admins/name {kid, name}, /api/admins/del {kid}, /api/admins/tg {kid, on}.
 // ADMIN_TOKEN은 코드에 없음: `npx wrangler secret put ADMIN_TOKEN`으로 넣음.
 // 폰 알림(업데이트 소식): GET /push/key · POST /push/sub {sub, hw, id, plat} (off:true면 지움) · GET /push/last?e=<id>, 10분마다 cron이 새 버전을 보고 보냄.
+// 모터 랭킹(앱 30e): POST /rk · GET /rk?m=&v=&rid= · POST /rk/nick · POST /rk/off · POST /api/rk/del {n} (제작자). 공개 동의한 폰만 올림, 스틱 ID는 공개 안 함.
 //   GET /api/push 구독 수·보낸 소식 · POST /api/push/check 지금 확인 (제작자만). 키는 처음 쓸 때 워커가 만들어 kv 표에 둠.
 // 텔레그램 알림(선택): `npx wrangler secret put TG_TOKEN`(BotFather가 준 봇 토큰). 봇에게 아무 말이나 보낸 뒤 관리 화면 [텔레그램 연결]을 누르면
 //   대화 번호를 찾아 kv 표에 저장(POST /api/tg/link), 새 오류 줄이 생길 때마다 그 대화로 알림. GET /api/tg 상태, POST /api/tg/test 시험.
@@ -446,6 +447,73 @@ async function pushState(env) {
   return { n: (n && n.n) || 0, p2: (n && n.p2) || 0, android: (n && n.android) || 0, msgs: await pushMsgs(env) };
 }
 
+// ---- 모터 랭킹 (앱 30e): people who agreed in the app post their best pano per motor; anyone can read the list.
+//   POST /rk {rid, sid, nick, mname, mtype, hz, v, sc, t}  (one row per phone · motor name · type · 0.5 V step, best pano kept)
+//   GET  /rk?m=<type>&v=<'' = 3 V 환산 | '3.0'>&rid=<this phone, marks its own rows>   top 100
+//   POST /rk/nick {rid, nick} · POST /rk/off {rid} (deletes all rows of that phone) · POST /api/rk/del {n} (maker: removes that motor)
+// Public: nickname, motor name, type, pano, voltage, score, date. Never the stick ID or rid (rid is only compared).
+// Only sticks this server has seen in use (and not blocked) can post; pano must be near the type's normal range.
+const RK_TYPES = { kit: [340, 380], rev: [400, 420], torque: [400, 420], atomic: [380, 400], light: [410, 440],   // normal pano Hz at 3 V (user 2026-11-30)
+  hyper: [470, 490], mach: [550, 600], sprint: [600, 650], power: [520, 570], ultra: [650, 700] };
+const rkTxt = (v, n) => String(v == null ? '' : v).replace(/[<>&"'`\\\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
+let rkReady = false;
+async function rkTable(env) {
+  if (rkReady) return;
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS rk (n INTEGER PRIMARY KEY AUTOINCREMENT, rid TEXT, sid TEXT, nick TEXT, mname TEXT, mtype TEXT,
+    vb TEXT, hz REAL, v REAL, hz3 REAL, sc INTEGER, t INTEGER, UNIQUE (rid, mname, mtype, vb))`).run();
+  rkReady = true;
+}
+async function rkPost(req, env) {
+  let b; try { b = JSON.parse(await req.text()); } catch (e) { return json({ error: 'bad' }, 400); }
+  const rid = String(b.rid || ''), sid = String(b.sid || '').toUpperCase(), mtype = String(b.mtype || ''), hz = +b.hz, v = +b.v;
+  const nick = rkTxt(b.nick, 12), mname = rkTxt(b.mname, 20), sc = Number.isFinite(+b.sc) && +b.sc >= 0 && +b.sc <= 100 ? Math.round(+b.sc) : null;
+  const ty = RK_TYPES[mtype];
+  if (!/^[0-9a-f]{32}$/.test(rid) || !/^[0-9A-F]{8,16}$/.test(sid) || !ty || !nick || !(v >= 0.5 && v <= 4.5) || !(hz > 20 && hz < 1200)) return json({ error: 'bad' }, 400);
+  const hz3 = hz * 3 / v, lo = ty[0] * 0.5, hi = ty[1] * 1.6;
+  if (hz3 < lo || hz3 > hi) return json({ error: 'range' }, 400);
+  await devCols(env); await rvkTable(env); await rkTable(env);
+  const st = await env.DB.prepare('SELECT act, (SELECT COUNT(*) FROM rvk WHERE rvk.id = sticks.id) AS rv FROM sticks WHERE id = ?1').bind(sid).first();
+  if (!st || st.act === 0 || st.rv) return json({ error: 'stick' }, 403);
+  const vb = (Math.round(v * 2) / 2).toFixed(1), now = Date.now(), t = +b.t > now - 400 * 864e5 && +b.t <= now ? +b.t : now;
+  const many = await env.DB.prepare('SELECT COUNT(*) AS c FROM rk WHERE rid = ?1').bind(rid).first();
+  if (many && many.c >= 60) {
+    const has = await env.DB.prepare('SELECT 1 FROM rk WHERE rid = ?1 AND mname = ?2 AND mtype = ?3 AND vb = ?4').bind(rid, mname, mtype, vb).first();
+    if (!has) return json({ error: 'many' }, 429);
+  }
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO rk (rid, sid, nick, mname, mtype, vb, hz, v, hz3, sc, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+      ON CONFLICT(rid, mname, mtype, vb) DO UPDATE SET sid = ?2, nick = ?3, hz = ?7, v = ?8, hz3 = ?9, sc = ?10, t = ?11 WHERE ?7 > rk.hz`)
+      .bind(rid, sid, nick, mname, mtype, vb, +hz.toFixed(2), +v.toFixed(2), +hz3.toFixed(2), sc, t),
+    env.DB.prepare('UPDATE rk SET nick = ?2 WHERE rid = ?1').bind(rid, nick),
+  ]);
+  return json({ ok: true });
+}
+async function rkList(url, env) {
+  const m = url.searchParams.get('m') || '', vq = url.searchParams.get('v') || '', rid = url.searchParams.get('rid') || '';
+  if (!RK_TYPES[m] || (vq && !/^\d\.\d$/.test(vq))) return json({ error: 'bad' }, 400);
+  await rkTable(env);
+  const r = vq
+    ? await env.DB.prepare('SELECT n, rid, nick, mname, hz, v, hz3, sc, t FROM rk WHERE mtype = ?1 AND vb = ?2 ORDER BY hz DESC LIMIT 100').bind(m, vq).all()
+    : await env.DB.prepare('SELECT n, rid, nick, mname, hz, v, MAX(hz3) AS hz3, sc, t FROM rk WHERE mtype = ?1 GROUP BY rid, mname ORDER BY hz3 DESC LIMIT 100').bind(m).all();
+  const vs = await env.DB.prepare('SELECT vb, COUNT(*) AS c FROM rk WHERE mtype = ?1 GROUP BY vb ORDER BY vb').bind(m).all();
+  const rows = (r.results || []).map(x => ({ n: x.n, nick: x.nick, mname: x.mname, hz: x.hz, v: x.v, hz3: x.hz3, sc: x.sc, t: x.t, me: !!rid && x.rid === rid ? 1 : 0 }));
+  return json({ rows, vs: (vs.results || []).map(x => [x.vb, x.c]) }, 200, { 'Cache-Control': 'no-store' });
+}
+async function rkMine(req, env, off) {
+  let b; try { b = JSON.parse(await req.text()); } catch (e) { return json({ error: 'bad' }, 400); }
+  const rid = String(b.rid || ''); if (!/^[0-9a-f]{32}$/.test(rid)) return json({ error: 'bad' }, 400);
+  await rkTable(env);
+  if (off) await env.DB.prepare('DELETE FROM rk WHERE rid = ?1').bind(rid).run();
+  else { const nick = rkTxt(b.nick, 12); if (!nick) return json({ error: 'bad' }, 400); await env.DB.prepare('UPDATE rk SET nick = ?2 WHERE rid = ?1').bind(rid, nick).run(); }
+  return json({ ok: true });
+}
+async function rkDel(env, b) {                            // maker: take one motor (all its voltage rows) off the list
+  await rkTable(env);
+  const x = await env.DB.prepare('SELECT rid, mname, mtype FROM rk WHERE n = ?1').bind(+b.n || 0).first();
+  if (x) await env.DB.prepare('DELETE FROM rk WHERE rid = ?1 AND mname = ?2 AND mtype = ?3').bind(x.rid, x.mname, x.mtype).run();
+  return json({ ok: !!x });
+}
+
 async function route(req, env, ctx) {
     const url = new URL(req.url), p = url.pathname;
     try {
@@ -458,6 +526,10 @@ async function route(req, env, ctx) {
       if (p === '/push/last' && req.method === 'GET') return await pushLast(url, env);
       if (p === '/r' && req.method === 'GET') return await replyList(req, url, env);
       if (p === '/r/seen' && req.method === 'POST') return await replySeen(req, env);
+      if (p === '/rk' && req.method === 'GET') return await rkList(url, env);
+      if (p === '/rk' && req.method === 'POST') return await rkPost(req, env);
+      if (p === '/rk/nick' && req.method === 'POST') return await rkMine(req, env, false);
+      if (p === '/rk/off' && req.method === 'POST') return await rkMine(req, env, true);
       if (p === '/admin' || p === '/') return new Response(ADMIN_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' } });
       if (p.startsWith('/api/')) {
         const me = await who(req, env);
@@ -477,6 +549,7 @@ async function route(req, env, ctx) {
         if (p === '/api/admins/del' && req.method === 'POST') { await adminsTable(env); await env.DB.prepare('DELETE FROM admins WHERE kid = ?1').bind(String((await req.json()).kid || '')).run(); return json({ ok: true }); }
         if (p === '/api/admins/tg' && req.method === 'POST') { const b = await req.json(); await adminsTable(env); await env.DB.prepare('UPDATE admins SET tg = ?2 WHERE kid = ?1').bind(String(b.kid || ''), b.on ? 1 : 0).run(); return json({ ok: true }); }
         if (p === '/api/people' && req.method === 'POST') return await setPeople(req, env);
+        if (p === '/api/rk/del' && req.method === 'POST') return await rkDel(env, await req.json());
         if (p === '/api/rvk' && req.method === 'POST') return await rvkAdd(env, await req.json());
         if (p === '/api/push' && req.method === 'GET') return json(await pushState(env));
         if (p === '/api/push/check' && req.method === 'POST') return json({ sent: await pushCheck(env) });
@@ -506,7 +579,7 @@ export default {
   async fetch(req, env, ctx) {                            // the app's admin screen (jung86.github.io) may read /api/ too, with the password
     const res = await route(req, env, ctx), h = cors(req);
     const pp = new URL(req.url).pathname;
-    if (!h['Access-Control-Allow-Origin'] || !(pp.startsWith('/api/') || pp.startsWith('/push/') || pp === '/rvk' || pp === '/r' || pp === '/r/seen')) return res;
+    if (!h['Access-Control-Allow-Origin'] || !(pp.startsWith('/api/') || pp.startsWith('/push/') || pp === '/rvk' || pp === '/r' || pp === '/r/seen' || pp.startsWith('/rk'))) return res;
     const r = new Response(res.body, res);
     for (const k in h) r.headers.set(k, h[k]);
     return r;
