@@ -453,8 +453,8 @@ async function pushState(env) {
 //   POST /rk/nick {rid, nick} · POST /rk/off {rid} (deletes all rows of that phone) · POST /api/rk/del {n} (maker: removes that motor)
 // Public: nickname, motor name, type, pano, voltage, score, date. Never the stick ID or rid (rid is only compared).
 // Only sticks this server has seen in use (and not blocked) can post; pano must be near the type's normal range.
-const RK_TYPES = { kit: [9900, 12300], rev: [13400, 15200], torque: [12300, 14700], atomic: [12700, 14900], light: [14600, 17800],
-  hyper: [17200, 21200], mach: [20000, 24500], sprint: [20700, 27200], power: [19900, 23600], ultra: [20400, 27500] };
+const RK_TYPES = { kit: [340, 380], rev: [400, 420], torque: [400, 420], atomic: [380, 400], light: [410, 440],   // normal pano Hz at 3 V (user 2026-11-30)
+  hyper: [470, 490], mach: [550, 600], sprint: [600, 650], power: [520, 570], ultra: [650, 700] };
 const rkTxt = (v, n) => String(v == null ? '' : v).replace(/[<>&"'`\\\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
 let rkReady = false;
 async function rkTable(env) {
@@ -469,7 +469,7 @@ async function rkPost(req, env) {
   const nick = rkTxt(b.nick, 12), mname = rkTxt(b.mname, 20), sc = Number.isFinite(+b.sc) && +b.sc >= 0 && +b.sc <= 100 ? Math.round(+b.sc) : null;
   const ty = RK_TYPES[mtype];
   if (!/^[0-9a-f]{32}$/.test(rid) || !/^[0-9A-F]{8,16}$/.test(sid) || !ty || !nick || !(v >= 0.5 && v <= 4.5) || !(hz > 20 && hz < 1200)) return json({ error: 'bad' }, 400);
-  const hz3 = hz * 3 / v, lo = ty[0] / 60 * 0.5, hi = ty[1] / 60 * 1.6;
+  const hz3 = hz * 3 / v, lo = ty[0] * 0.5, hi = ty[1] * 1.6;
   if (hz3 < lo || hz3 > hi) return json({ error: 'range' }, 400);
   await devCols(env); await rvkTable(env); await rkTable(env);
   const st = await env.DB.prepare('SELECT act, (SELECT COUNT(*) FROM rvk WHERE rvk.id = sticks.id) AS rv FROM sticks WHERE id = ?1').bind(sid).first();
