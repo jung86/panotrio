@@ -10,6 +10,7 @@
 //   (/api/는 앱 주소 jung86.github.io에서도 비밀번호와 함께 읽을 수 있음: 앱 「허락한 사람」 목록에 버전 표시)
 //   GET  /rvk 서버에 올린 허락 취소 줄(revoked.txt와 같은 형식) · POST /api/rvk {id, lv, code, del} 제작자 폰이 서명한 취소 줄 저장(del이면 사용 기록도 지움)
 //   POST /api/people 앱의 「허락한 사람」 목록 통째로 바꾸기 {people:[[id, 이름, 상태, 만든 시각], ...]}  (같은 인증)
+//     상태 nm = 이름만(허락 목록에 없는 스틱에 제작자가 붙인 이름, 앱 30h): 오류·텔레그램에 이름으로 보이고 사람 수에는 안 셈
 // 개인 정보는 받지 않음: 스틱 ID, 앱·펌웨어 버전, 스틱 종류, 폰 종류(안드로이드/아이폰/PC)만.
 // 보기 전용 관리자: 그 사람 폰의 앱이 자기 열쇠를 만들고 신청 코드 `PCV1.<이름>.<x>.<y>`(공개 키)를 줌 → 제작자 폰이 POST /api/admins/add {code}.
 //   그 폰은 `Authorization: Sig2 <kid>.<만료>.<서명>`(`PanoCheck|view|v1|<kid>|<만료>` 서명, kid = sha256(x.y) 앞 12자리)으로
@@ -698,8 +699,8 @@ async function load(){
   const groups=Object.values(G).map(g=>{g.sort((a,b)=>(b.s?b.s.last_seen:0)-(a.s?a.s.last_seen:0));return g});
   groups.sort((a,b)=>lastOf(b)-lastOf(a)||(((b[0].p&&b[0].p.made)||0)-((a[0].p&&a[0].p.made)||0)));
   if(byId.NOSTICK)groups.push([{s:byId.NOSTICK,p:null}]);
-  const people=groups.filter(g=>g[0].p&&g.some(r=>r.p&&r.p.st!=='no')),used7=people.filter(g=>g.some(r=>r.s&&now-r.s.last_seen<7*864e5)).length;
-  const never=people.filter(g=>!g.some(r=>r.s)).length,act1=S.filter(s=>s.id!=='NOSTICK'&&now-s.last_seen<864e5).length,nSt=Object.keys(P).filter(id=>P[id].st!=='no').length;
+  const people=groups.filter(g=>g[0].p&&g.some(r=>r.p&&r.p.st!=='no'&&r.p.st!=='nm')),used7=people.filter(g=>g.some(r=>r.s&&now-r.s.last_seen<7*864e5)).length;
+  const never=people.filter(g=>!g.some(r=>r.s)).length,act1=S.filter(s=>s.id!=='NOSTICK'&&now-s.last_seen<864e5).length,nSt=Object.keys(P).filter(id=>P[id].st!=='no'&&P[id].st!=='nm').length;
   $('sum').innerHTML=(people.length?'<div><span class="mute">허락한 사람</span><b>'+people.length+'</b><span class="mute">스틱 '+nSt+'개</span></div><div><span class="mute">7일 안에 쓴 사람</span><b>'+used7+'</b></div><div><span class="mute">한 번도 안 쓴 사람</span><b>'+never+'</b></div>':'<div><span class="mute">기록된 스틱</span><b>'+S.filter(s=>s.id!=='NOSTICK').length+'</b></div>')+'<div><span class="mute">오늘(24시간) 쓴 스틱</span><b>'+act1+'</b></div><div><span class="mute">7일 측정 합계</span><b>'+S.reduce((a,s)=>a+(s.meas7||0),0)+'</b></div>';
   $('latest').textContent='최신: 앱 '+(latest.app||'-')+' · 펌웨어 S3 '+(latest.s3||'-')+(latest.p2?' · Plus2 '+latest.p2:'');
   const devTxt=s=>s?esc(s.dev||s.plat||''):'';
