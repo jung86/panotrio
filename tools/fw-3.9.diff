@@ -1,0 +1,12 @@
+diff --git "a/C:\\Users\\Sung Hi\\Documents\\motorcleaner\\build-3.8\\PanoTrio\\PanoTrio.ino" "b/C:\\Users\\Sung Hi\\Documents\\motorcleaner\\build-3.9\\PanoTrio\\PanoTrio.ino"
+index d9c9956..6c11f9a 100644
+--- "a/C:\\Users\\Sung Hi\\Documents\\motorcleaner\\build-3.8\\PanoTrio\\PanoTrio.ino"	
++++ "b/C:\\Users\\Sung Hi\\Documents\\motorcleaner\\build-3.9\\PanoTrio\\PanoTrio.ino"	
+@@ -47 +47 @@ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.8";
++static const char* const APP_VER  = "3.9";
+@@ -1009 +1009,3 @@ static void stepBoth(uint32_t now) {
+-        gVibSeenMs = now ? now : 1;                       // wake the microphone early (it needs ~2.6 s of sound)
++        // 3.9: wake the microphone early (it needs ~2.6 s of sound) only on the 2nd hit in a row. A single weak hit
++        // from the desk / PC (a ~150 Hz line just over the limit) woke it every few seconds while the stick lay still.
++        if (bsStreak >= 1) gVibSeenMs = now ? now : 1;
