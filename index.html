@@ -70,7 +70,9 @@
         <li>아래 <b>[폰으로 설치]</b> → 목록에서 스틱(USB JTAG/serial) 선택 → <b>허용</b>.</li>
         <li>"✅ 설치 끝"이 나오면 선을 빼고 <b>전원 버튼을 한 번</b> 눌러 켭니다.</li>
       </ol>
+      <div id="phAuto" style="margin:0 0 10px;padding:10px 12px;border-radius:10px;background:rgba(127,127,127,.12);font-size:14px">🔌 <b>꽂으면 바로 설치</b>: 이 페이지를 열어 둔 채 스틱을 꽂으면 자동으로 설치가 시작돼요. 처음 한 번만 [폰으로 설치]로 스틱을 골라 허용하면 됩니다.</div>
       <button id="btnPhone" style="display:block;width:100%">폰으로 설치</button>
+      <button id="btnPhoneAgain" style="display:none;width:100%;margin-top:10px;background:#495057">다른 스틱도 꽂아서 설치하기</button>
       <div id="phBar" style="display:none;margin-top:12px;height:14px;border-radius:7px;background:var(--line);overflow:hidden"><div id="phFill" style="height:100%;width:0;background:var(--acc);transition:width .2s"></div></div>
       <div id="phStat" style="margin-top:8px;font-weight:700"></div>
       <div id="phDl" class="nop2" style="display:none;margin-top:12px;padding:12px;border-radius:10px;border:2px solid var(--acc)">
@@ -246,13 +248,23 @@ window.pcModel = 's3';
     try { await navigator.clipboard.writeText(txt); document.getElementById('btnLogCopy').textContent = '복사했습니다 · 카톡으로 보내 주세요'; }
     catch (e) { prompt('이 기록을 복사해서 보내 주세요', txt); }
   };
-  let busy = false, wake = null;
-  const run = async (mode) => {
+  let busy = false, wake = null, mod = null;
+  // 꽂으면 바로 설치: 이 폰에서 한 번 허락한 스틱은 getDevices()·'connect' 이벤트로 찾아 버튼 없이 설치.
+  // auto = 자동 설치 켜짐(설치 끝나면 꺼짐: 끝난 스틱이 다시 켜져 USB에 다시 잡혀도 또 설치하지 않게), dlWait = S3 설치 모드 기다림
+  let auto = true, dlWait = false;
+  const ours = d => d && (d.vendorId === 0x303a || d.vendorId === 0x1a86);
+  const load = async () => mod || (mod = await import('./install/phone-flash.js?v=5'));
+  const run = async (mode, usbDev) => {
     if (busy) return;
     let dev;
     try {
-      const m = await import('./install/phone-flash.js?v=5');
-      try { dev = await m.pickDevice(log); }
+      const m = await load();
+      if (usbDev) {
+        if (usbDev.vendorId === 0x1a86 && window.pcModel !== 'p2') document.querySelector('#phoneInstall .mdl button[data-mdl="p2"]').click();
+        if (usbDev.vendorId === 0x303a && window.pcModel === 'p2') document.querySelector('#phoneInstall .mdl button[data-mdl="s3"]').click();
+        log('자동 설치: ' + (usbDev.productName || '') + ' VID 0x' + usbDev.vendorId.toString(16) + ' · ' + mode);
+        dev = m.fromUsb(usbDev, log);
+      } else try { dev = await m.pickDevice(log); }
       catch (e) { log('장치 선택: ' + (e && e.name) + ' ' + (e && e.message)); stat.style.color = ''; stat.textContent = '스틱을 고르지 않았습니다. 목록이 비어 있으면 선을 다시 꽂거나 다른 선을 써 보세요.'; return; }
       busy = true; btn.disabled = btnDl.disabled = true; btn.style.opacity = btnDl.style.opacity = .5;
       bar.style.display = ''; fill.style.width = '0'; stat.style.color = '';
@@ -268,9 +280,19 @@ window.pcModel = 's3';
         : window.pcModel === 'c3' ? '선을 빼고 CoreS3 <b>아래쪽 리셋(RST) 버튼을 한 번</b> 누른 뒤, <a href="app.html">앱</a>에서 연결하세요.'
         : '선을 빼고 스틱 <b>옆면 전원 버튼을 한 번</b> 눌러 켠 뒤, <a href="app.html">앱</a>에서 연결하세요.');
       log('설치 끝');
+      auto = false; dlWait = false; document.getElementById('btnPhoneAgain').style.display = 'block';
+      document.getElementById('phDl').style.display = 'none';
     } catch (e) {
       const msg = String(e && e.message || e);
       log('[오류] ' + msg);
+      if (usbDev && auto && msg.startsWith('CONNECT:') && mode !== 'no_reset' && usbDev.vendorId === 0x303a) {
+        dlWait = true; stat.style.color = '';               // S3·CoreS3: 설치 모드로 다시 잡히면('connect') 자동으로 이어서
+        stat.innerHTML = window.pcModel === 'c3'
+          ? '👉 CoreS3 <b>아래쪽 리셋(RST) 버튼을 2초</b> 누르고, 안쪽 <b>초록 불이 켜지면</b> 손을 떼세요. 설치가 자동으로 다시 시작돼요.'
+          : '👉 스틱 <b>옆면 전원 버튼을 2초</b> 누르고, <b>초록 불이 깜빡이면</b> 손을 떼세요. 설치가 자동으로 다시 시작돼요. (화면은 꺼져도 돼요)';
+        bar.style.display = 'none';
+        return;
+      }
       stat.style.color = '#c92a2a';
       stat.textContent = msg.startsWith('CONNECT:') ? (mode === 'no_reset'
           ? '❌ 설치 모드 스틱과도 연결하지 못했습니다. 아래 기록을 [기록 복사]해서 보내 주세요.'
@@ -286,8 +308,28 @@ window.pcModel = 's3';
       try { wake && wake.release(); } catch (e) {} wake = null;
     }
   };
-  btn.onclick = () => run('default_reset');
+  btn.onclick = async () => {                       // 이미 허락한 스틱이 꽂혀 있으면 목록 없이 바로
+    try { const ds = (await navigator.usb.getDevices()).filter(ours); if (ds.length) { run('default_reset', ds[0]); return; } } catch (e) {}
+    run('default_reset');
+  };
   btnDl.onclick = () => run('no_reset');
+  document.getElementById('btnPhoneAgain').onclick = () => {
+    auto = true; dlWait = false; document.getElementById('btnPhoneAgain').style.display = 'none';
+    stat.style.color = ''; stat.textContent = '다음 스틱을 꽂으면 자동으로 설치가 시작돼요.'; bar.style.display = 'none';
+  };
+  if (navigator.usb) {
+    navigator.usb.addEventListener('connect', e => {
+      const d = e.device; log('USB 꽂힘 VID 0x' + (d.vendorId || 0).toString(16) + (auto ? '' : ' (자동 설치 꺼짐)'));
+      if (!auto || busy || !ours(d)) return;
+      const mode = dlWait ? 'no_reset' : 'default_reset';
+      if (!dlWait) { stat.style.color = ''; stat.textContent = '스틱을 찾았어요. 설치를 시작합니다…'; }
+      setTimeout(() => run(mode, d), dlWait ? 1200 : 700);
+    });
+    navigator.usb.getDevices().then(ds => {           // 페이지를 열 때 이미 꽂혀 있으면 바로
+      ds = ds.filter(ours); log('허락된 스틱 ' + ds.length + '개 꽂혀 있음');
+      if (ds.length && auto && !busy) { stat.textContent = '꽂힌 스틱을 찾았어요. 설치를 시작합니다…'; setTimeout(() => run('default_reset', ds[0]), 700); }
+    }).catch(() => {});
+  }
 })();
 (() => {                                           // Android, not Chrome (Samsung Internet, in-app browsers): open the app in Chrome
   const ua = navigator.userAgent;
