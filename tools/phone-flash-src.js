@@ -55,8 +55,6 @@ export async function flash(dev, ui, opts = {}) {
   const mode = opts.mode || "default_reset";
   const manifestUrl = opts.manifest || "manifest.json";
 
-  say("펌웨어 파일 받는 중…");
-  const man = await (await fetch(manifestUrl, { cache: "no-cache" })).json();
   log(`방식 ${dev.kind}, 모드 ${mode}`);
 
   say(mode === "no_reset" ? "다운로드 모드 스틱에 연결하는 중…" : "스틱에 연결하는 중…");
@@ -87,6 +85,21 @@ export async function flash(dev, ui, opts = {}) {
     throw new Error("CONNECT:" + (e && e.message || e));
   }
   log("칩: " + chip);
+  // M5StickS3 and M5Stack CoreS3 are both ESP32-S3: tell them apart by flash size (StickS3 8 MB, CoreS3 16 MB).
+  // opts.manifestC3 set: pick manifest.json / manifest-cores3.json from the flash size; unreadable -> keep opts.manifest.
+  let manUrl = manifestUrl, board = "";
+  if (/ESP32-S3/i.test(chip) && opts.manifestC3) {
+    try {
+      const id = await withTimeout(loader.readFlashId(), 5000, "TIMEOUT");
+      const sz = (id >> 16) & 0xff, mb = sz >= 0x14 && sz <= 0x1a ? (1 << (sz - 0x14)) : 0;
+      log(`플래시 ${hex(id >>> 0)} (${mb || "?"} MB)`);
+      if (mb >= 16) { board = "c3"; manUrl = opts.manifestC3; log("M5Stack CoreS3로 판단 (플래시 16 MB)"); }
+      else if (mb) { board = "s3"; manUrl = opts.manifestS3 || "manifest.json"; log("M5StickS3로 판단 (플래시 " + mb + " MB)"); }
+    } catch (e) { log("플래시 크기 확인 실패, 고른 기종 파일로: " + (e && e.message || e)); }
+  }
+  say("펌웨어 파일 받는 중…");
+  let man;
+  try { man = await (await fetch(manUrl, { cache: "no-cache" })).json(); } catch (e) { await abort(); throw e; }
   // ESP32-S3 = M5StickS3, ESP32 (PICO-V3-02) = M5StickC Plus2. Each has its own build in manifest.json.
   const family = /ESP32-S3/i.test(chip) ? "ESP32-S3" : (/^ESP32/i.test(chip) && !/^ESP32-(S2|S3|C\d|H\d|P4)/i.test(chip)) ? "ESP32" : "";
   const build = family && man.builds.find((b) => b.chipFamily === family);
@@ -95,7 +108,7 @@ export async function flash(dev, ui, opts = {}) {
   try {
     for (const p of build.parts) {
       if (p.offset >= 0x9000 && p.offset < 0xe000) throw new Error("NVS 영역에 쓰는 조각이 있어 중단");
-      const r = await fetch(new URL(p.path, new URL(manifestUrl, location.href)), { cache: "no-cache" });
+      const r = await fetch(new URL(p.path, new URL(manUrl, location.href)), { cache: "no-cache" });
       if (!r.ok) throw new Error("파일 받기 실패: " + p.path);
       files.push({ data: bstr(await r.arrayBuffer()), address: p.offset });
     }
@@ -125,5 +138,5 @@ export async function flash(dev, ui, opts = {}) {
     try { await withTimeout(loader.after("hard_reset"), 4000, "TIMEOUT"); } catch (_) {}
     await abort();
   })();
-  return { chip, family, version: man.version };
+  return { chip, family, board: board || (family === "ESP32" ? "p2" : ""), version: man.version };
 }
