@@ -1,9 +1,9 @@
 {
- "ver": "3.8",
+ "ver": "3.9",
  "size": 1022704,
- "sha256": "2c03e5e5034f7571a7aedc7aa5e8e3aa01407025eabcd2a7cacc190d0d043c48",
- "sig": "NlzyiWhLnMMqG29_aj28WId1u6m96Fl4xW6iOqLLMcM4kY2kKtB4quyEfbnhA87WLtIDDwgIewYXBPjz8GkZ9g",
+ "sha256": "704a1bf053f15cbee619d285b51f44b712292018a185c35da75a6557ef18f641",
+ "sig": "VnU42cMhOGTdbHJCult7aBT5B89RrfPvn_52FEIQaPDIa8VEYLqUKg_QF777u5T3uMbo7Z41Tty3CeXtAdms1A",
  "min": "3.4",
- "bin": "fw/PanoCheck-C3-3.8.app.bin",
- "note": "USB 선으로 폰과 연결 가능(블루투스 안 될 때)"
+ "bin": "fw/PanoCheck-C3-3.9.app.bin",
+ "note": "가만히 둘 때 마이크가 켜졌다 꺼지던 것 고침(절전)"
 }
