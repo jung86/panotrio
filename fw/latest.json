@@ -1,9 +1,9 @@
 {
- "ver": "3.9",
- "size": 1052448,
- "sha256": "7d8bc396eda2f60e500d0bd20dab9989301e62222bff8e58ac8250e268128311",
- "sig": "_DjnolF9ntqWfIwg_0V9LggBCMBISGxo2WmfgAqm3cyKFZcwzBb4Xu1roQcUgNbYXEQ-uxIgTJ1yb0NrkVRzLQ",
+ "ver": "3.10",
+ "size": 1053248,
+ "sha256": "66c8da6a6769b5b010b29d4d4bb15b7426476f167dd3c767a99793731bc1b724",
+ "sig": "DJtymPo214-HD_FT6aDoipa9RsvjeIZcI9jTfLMdWxoE2ei1YPP4x1-Tggcnp83da3kobuzmDHiZgD7D5Qdkxg",
  "min": "3.2",
- "bin": "fw/PanoCheck-3.9.app.bin",
- "note": "가만히 둘 때 마이크가 켜졌다 꺼지던 것 고침(절전)"
+ "bin": "fw/PanoCheck-3.10.app.bin",
+ "note": "PC 본체 위처럼 일정한 배경 진동을 모터로 잘못 잡지 않게 고침"
 }

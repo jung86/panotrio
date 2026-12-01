@@ -1,0 +1,49 @@
+diff --git a/../build-3.9/PanoTrio/PanoTrio.ino b/../build-3.10/PanoTrio/PanoTrio.ino
+index 6c11f9a..4310dcc 100644
+--- a/../build-3.9/PanoTrio/PanoTrio.ino
++++ b/../build-3.10/PanoTrio/PanoTrio.ino
+@@ -47 +47 @@ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.9";
++static const char* const APP_VER  = "3.10";
+@@ -412,0 +413 @@ static bool accView(uint32_t n, pano::Ring16& x, pano::Ring16& y, pano::Ring16&
++static pano::Estimate gRawVib;                           // last vibEstimate() result before the level limit
+@@ -416,0 +418 @@ static pano::Estimate vibEstimate(int n, int segments) {
++  gRawVib = e;
+@@ -419,0 +422 @@ static pano::Estimate vibEstimate(int n, int segments) {
++  gRawVib = e2;                                          // before the level limit (background line tracking)
+@@ -997,0 +1001,32 @@ static void toIdle() {                                  // back to HOLD (old res
++// 3.10: steady background vibration. A stick lying on a PC case picks up one clean line (S3: ~150 Hz, 26-39 mg)
++// that sits just under the 40 mg motor limit and sometimes crosses it. A line that stays at the same frequency
++// (+-3 %, PC fans drift 148-151 Hz) for 10 s while waiting is taken as background; hits on it then need twice its strongest level (at least
++// +20 mg) to count as a motor. A motor normally appears suddenly and is recognised within 0.5 s, long before 10 s.
++// Forgotten when the line is gone for 5 s or the measuring range / window changes.
++static float    gBgHz = 0, gBgMax = 0;                   // candidate line and its strongest level
++static uint32_t gBgSince = 0, gBgSeen = 0;
++static bool     gBgOn = false;
++static void bgForget(const char* why) {
++  if (gBgOn && Serial) Serial.printf("BG cleared (%s)\n", why);
++  gBgHz = 0; gBgMax = 0; gBgOn = false;
++}
++static bool bgNear(float f) { return gBgHz > 0 && fabsf(f - gBgHz) <= 0.03f * gBgHz; }
++static void bgTrack(const pano::Estimate& r, uint32_t now) {
++  static float lastLo = -1, lastHi = -1;
++  if (rangeMin() != lastLo || rangeMax() != lastHi) { lastLo = rangeMin(); lastHi = rangeMax(); bgForget("range"); }
++  const bool line = r.freq > 0 && r.snr >= 10.0f && r.level >= 0.25f * VIB_MIN_MG;
++  if (line && bgNear(r.freq)) {
++    gBgSeen = now;
++    gBgHz += 0.1f * (r.freq - gBgHz);                     // follows a slowly drifting fan
++    if (!gBgOn || r.level < 2.0f * gBgMax) { if (r.level > gBgMax) gBgMax = r.level; }
++    if (!gBgOn && now - gBgSince >= 10000) { gBgOn = true; if (Serial) Serial.printf("BG line %.1f Hz %.1f mg (ignored up to %.0f mg)\n", gBgHz, gBgMax, fmaxf(2.0f * gBgMax, gBgMax + 20.0f)); }
++    return;
++  }
++  if (gBgHz > 0 && now - gBgSeen < 5000) return;         // another line for a moment: keep the background
++  if (gBgHz > 0) bgForget("gone");
++  if (line) { gBgHz = r.freq; gBgMax = r.level; gBgSince = now; gBgSeen = now; }
++}
++static bool bgMasks(const pano::Estimate& e) {           // a hit that is only the background line
++  return gBgOn && e.valid && bgNear(e.freq) && e.level < fmaxf(2.0f * gBgMax, gBgMax + 20.0f);
++}
++
+@@ -1007,0 +1043,2 @@ static void stepBoth(uint32_t now) {
++      bgTrack(gRawVib, now);
++      if (bgMasks(e)) e.valid = false;                   // steady background line (PC case), not a motor
