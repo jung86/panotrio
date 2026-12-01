@@ -1,0 +1,77 @@
+--- build-3.6/PanoTrio/PanoTrio.ino	2026-12-01 07:53:36.806093900 +0900
++++ build-3.7/PanoTrio/PanoTrio.ino	2026-12-01 19:29:45.770346100 +0900
+@@ -43,7 +43,7 @@
+ 
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.6";
++static const char* const APP_VER  = "3.7";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -58,7 +58,8 @@
+ // ---- motor-type search window (3.6): the app sends a pano window ('W', lo u16 LE, hi u16 LE) and the peak search
+ // only looks inside it (all modes), instead of the AUTO / LOW / WIDE range. Not saved: cleared on reboot, on a
+ // Bluetooth disconnect, by 'W' 0 0, and by itself when the motor clearly runs but nothing is found inside for 4 s.
+-static const uint16_t WIN_MIN_HZ = 40, WIN_MAX_HZ = 700, WIN_MIN_SPAN = 50;
++// Vibration never looks above ~0.97 x Nyquist (pano_dsp.h: 0.485 fs; S3 / CoreS3 ~795 Hz at 1640 Hz, Plus2 970 Hz).
++static const uint16_t WIN_MIN_HZ = 40, WIN_MAX_HZ = 800, WIN_MIN_SPAN = 50;   // 3.7: top 700 -> 800 Hz (Powerdash / Sprinter / Ultra windows)
+ static uint16_t gWinLo = 0, gWinHi = 0;                  // 0 / 0 = no window
+ static bool     gWinAuto = false;                        // the last window was cleared by itself (INFO WX=1 until the next 'W')
+ static uint32_t gWinOkMs = 0;                            // last valid peak inside the window
+@@ -1111,7 +1112,7 @@
+   if (Serial) Serial.printf("WIN set %d-%d (%s)\n", lo, hi, src);
+   bleUpdateInfo(true);
+ }
+-// The window is wrong for this motor: it clearly runs (a strong vibration line somewhere in 40-700 Hz for 4 s)
++// The window is wrong for this motor: it clearly runs (a strong vibration line somewhere in 40-800 Hz for 4 s)
+ // but nothing valid was found inside the window for 4 s -> clear it and measure like WIDE.
+ static void winWatch(uint32_t now) {
+   static uint32_t last = 0, runSince = 0; static uint8_t miss = 0;
+--- build-3.6/PanoTrio/pano_dsp.h	2026-12-01 07:45:20.243451400 +0900
++++ build-3.7/PanoTrio/pano_dsp.h	2026-12-01 19:29:45.805376800 +0900
+@@ -86,7 +86,7 @@
+     }
+     if (segments > 1) { const float inv = 1.0f / segments; for (int k = 0; k <= half; ++k) pow_[k] *= inv; }
+     const float binHz = fs / n;
+-    float top = fmax; if (top > 0.47f * fs) top = 0.47f * fs;
++    float top = fmax; if (top > 0.485f * fs) top = 0.485f * fs;   // ~0.97 x Nyquist (3.7: was 0.47 fs; windows reach 800 Hz)
+     int k1 = (int)ceilf(fmin / binHz), k2 = (int)floorf(top / binHz);
+     if (k1 < 2) k1 = 2;
+     if (k2 > half - 2) k2 = half - 2;
+--- build-3.6-c3/tools/port_cores3.js	2026-12-01 07:46:39.131477800 +0900
++++ build-3.7-c3/tools/port_cores3.js	2026-12-01 19:29:59.252637900 +0900
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.6";', 'static const char* const APP_VER  = "3.6";   // S3, Plus2 and CoreS3')
++rep('static const char* const APP_VER  = "3.7";', 'static const char* const APP_VER  = "3.7";   // S3, Plus2 and CoreS3')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
+ rep('static const int RELAY_PIN_A = PANO_P2 ? 32 : 9, RELAY_PIN_B = PANO_P2 ? 33 : 10;   // Grove: S3 G9/G10, Plus2 G32/G33',
+--- build-3.6/build.sh	2026-12-01 07:45:20.782951600 +0900
++++ build-3.7/build.sh	2026-12-01 19:28:52.252471800 +0900
+@@ -1,13 +1,13 @@
+ #!/bin/bash
+-# builds firmware 3.6 for S3, Plus2 and CoreS3 from build-3.6/PanoTrio (CoreS3: port script on a copy)
++# builds firmware 3.7 for S3, Plus2 and CoreS3 from build-3.7/PanoTrio (CoreS3: port script on a copy)
+ cd "/c/Users/Sung Hi/Documents/motorcleaner"
+-cp build-3.6/PanoTrio/*.ino build-3.6/PanoTrio/*.h build-3.6/PanoTrio/*.c build-3.6-p2/PanoTrio/
+-cp build-3.6/PanoTrio/*.ino build-3.6/PanoTrio/*.h build-3.6/PanoTrio/*.c build-3.6-c3/PanoTrio/
+-node build-3.6-c3/tools/port_cores3.js build-3.6-c3/PanoTrio || exit 1
++cp build-3.7/PanoTrio/*.ino build-3.7/PanoTrio/*.h build-3.7/PanoTrio/*.c build-3.7-p2/PanoTrio/
++cp build-3.7/PanoTrio/*.ino build-3.7/PanoTrio/*.h build-3.7/PanoTrio/*.c build-3.7-c3/PanoTrio/
++node build-3.7-c3/tools/port_cores3.js build-3.7-c3/PanoTrio || exit 1
+ CLI="/c/Users/Sung Hi/AppData/Local/Programs/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe"
+-( "$CLI" compile --fqbn "m5stack:esp32:m5stack_sticks3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=8M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=opi,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path build-3.6/bp --output-dir build-3.6/out build-3.6/PanoTrio > build-3.6/compile.log 2>&1; echo "EXIT $?" >> build-3.6/compile.log ) &
+-( "$CLI" compile --fqbn "m5stack:esp32:m5stack_stickc_plus2:PSRAM=enabled,PartitionScheme=default_8MB" --build-path build-3.6-p2/bp --output-dir build-3.6-p2/out build-3.6-p2/PanoTrio > build-3.6-p2/compile.log 2>&1; echo "EXIT $?" >> build-3.6-p2/compile.log ) &
+-( "$CLI" compile --fqbn "m5stack:esp32:m5stack_cores3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=16M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=enabled,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path build-3.6-c3/bp --output-dir build-3.6-c3/out build-3.6-c3/PanoTrio > build-3.6-c3/compile.log 2>&1; echo "EXIT $?" >> build-3.6-c3/compile.log ) &
++( "$CLI" compile --fqbn "m5stack:esp32:m5stack_sticks3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=8M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=opi,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path build-3.7/bp --output-dir build-3.7/out build-3.7/PanoTrio > build-3.7/compile.log 2>&1; echo "EXIT $?" >> build-3.7/compile.log ) &
++( "$CLI" compile --fqbn "m5stack:esp32:m5stack_stickc_plus2:PSRAM=enabled,PartitionScheme=default_8MB" --build-path build-3.7-p2/bp --output-dir build-3.7-p2/out build-3.7-p2/PanoTrio > build-3.7-p2/compile.log 2>&1; echo "EXIT $?" >> build-3.7-p2/compile.log ) &
++( "$CLI" compile --fqbn "m5stack:esp32:m5stack_cores3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=16M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=enabled,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path build-3.7-c3/bp --output-dir build-3.7-c3/out build-3.7-c3/PanoTrio > build-3.7-c3/compile.log 2>&1; echo "EXIT $?" >> build-3.7-c3/compile.log ) &
+ wait
+-grep -h "error" build-3.6/compile.log build-3.6-p2/compile.log build-3.6-c3/compile.log
+-tail -n 3 build-3.6/compile.log; tail -n 3 build-3.6-p2/compile.log; tail -n 3 build-3.6-c3/compile.log
++grep -h "error" build-3.7/compile.log build-3.7-p2/compile.log build-3.7-c3/compile.log
++tail -n 3 build-3.7/compile.log; tail -n 3 build-3.7-p2/compile.log; tail -n 3 build-3.7-c3/compile.log

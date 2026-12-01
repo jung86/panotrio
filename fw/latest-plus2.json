@@ -1,9 +1,9 @@
 {
- "ver": "3.6",
+ "ver": "3.7",
  "size": 1531872,
- "sha256": "39ad157023a05b1ff4d66dd0e0a870383793764b6ff75cf64758abb7c123b00a",
- "sig": "JVWo6l8PIVdXdS_8sfysur9gr-AeS4NINfYstUyCPmGijZRcMc57Z4uJhsre89fDP0YCHvF8LLcHt5vXrthrRw",
+ "sha256": "a5aed504ccf885642afdd8e82163ee7e6ace42eb0b80736655dc2650d36c4e2f",
+ "sig": "1-PrCmi07gvQAAldYDJezoAkWdkLTwQztyHywpMnEJCXlGfkalOQgtGxfvQc1BjDeZpRWQdHp-4AftIVpNrrFw",
  "min": "3.3",
- "bin": "fw/PanoCheck-P2-3.6.app.bin",
- "note": "모터 종류별 측정 범위(앱이 정한 범위 안에서만 파노 찾기)"
+ "bin": "fw/PanoCheck-P2-3.7.app.bin",
+ "note": "모터 종류 측정 범위 위 끝 800 Hz까지(파워대시·스프린터·울트라)"
 }
