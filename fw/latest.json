@@ -1,9 +1,9 @@
 {
- "ver": "3.7",
- "size": 1051728,
- "sha256": "bbfa03ffeae57219665c14d1dcec574414a2801edcb061d209f23a203b58ae9b",
- "sig": "wzlD-nHojAP68Vo8cVJfIhmT_XOp4SyXDAr3gwQ0rtwbHtvFHxNO-wyu86kA2afcl2KXAJyS6HwIupJYDojJfQ",
+ "ver": "3.8",
+ "size": 1052432,
+ "sha256": "b1d1c2ff427bf3b936e723a12016ad35b9b6693090b707183f2d82bdea8128ec",
+ "sig": "3qBnzl6L1vQXsIxLT4TpBrLiUZ2HpAaK7mi4Oad58bDso013EcdD-jhkexv0NM6r2TY-13ekhqUoq0q0Sn87OQ",
  "min": "3.2",
- "bin": "fw/PanoCheck-3.7.app.bin",
- "note": "모터 종류 측정 범위 위 끝 800 Hz까지(파워대시·스프린터·울트라)"
+ "bin": "fw/PanoCheck-3.8.app.bin",
+ "note": "USB 선으로 폰과 연결 가능(블루투스 안 될 때)"
 }

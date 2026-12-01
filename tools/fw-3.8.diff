@@ -1,6 +1,14 @@
---- orig.ino	2026-12-01 14:37:22.814010112 +0000
-+++ PanoTrio.ino	2026-12-01 14:37:52.027148267 +0000
-@@ -43,7 +43,7 @@
+--- orig.ino
++++ PanoTrio.ino
+@@ -31,6 +31,7 @@
+ #include "pano_splash.h"
+ #include "pano_act.h"
+ #include "pano_ota.h"
++class BLECharacteristic;   // forward decl for the auto-generated prototype of linkSendChar()
+ 
+ // One source, two sticks: M5StickS3 (ESP32-S3, BMI270) and M5StickC Plus2 (ESP32-PICO-V3-02, MPU6886,
+ // PDM microphone, CH9102 USB serial, no power-management chip). The Bluetooth protocol is the same;
+@@ -43,7 +44,7 @@
  
  
  static const char* const APP_NAME = "PanoCheck";
@@ -9,7 +17,7 @@
  
  enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
  enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
-@@ -74,6 +74,15 @@
+@@ -74,6 +75,15 @@
    return b;
  }
  static std::atomic<bool> bleConn{ false };         // phone connected over Bluetooth
@@ -25,7 +33,7 @@
  static char gDevId[9]   = "00000000";                // this stick's ID (from its MAC address)
  static bool gActivated  = false;                     // a valid activation code is stored
  static char gActResult[8] = "";                      // "", "OK" or "BAD" after the last attempt
-@@ -571,7 +580,8 @@
+@@ -571,7 +581,8 @@
      M5.Display.setTextColor(TFT_BLACK, col);
    } else M5.Display.drawString(rangeName(), 120, 1);   // range, or the app's window "320-590"
    char b[16];
@@ -35,7 +43,7 @@
    M5.Display.setTextDatum(top_right);
    M5.Display.drawString(b, 236, 1);
  }
-@@ -598,14 +608,14 @@
+@@ -598,14 +609,14 @@
  static void drawScreen() {
    static char pBig[12] = "?", pV[20] = "?", pM[20] = "?", pStatus[32] = "?";
    static uint16_t pcStatus = 0, pcBig = 0;
@@ -52,7 +60,7 @@
  
    // big pano value only (no rpm), 1.4x seven-segment digits.
    // Above gHotHz the number turns red and shakes / flashes (drawn off-screen first: no flicker).
-@@ -1279,7 +1289,7 @@
+@@ -1279,7 +1290,7 @@
      gMicPause.store(pause);
    }
    if (gOffMin && !usb) {                                 // never on USB; with the phone app connected after 20 min (or the set time if longer)
@@ -61,7 +69,7 @@
      if (idle >= offMs) { if (Serial) Serial.printf("AUTO OFF\n"); powerOffNow(); gActiveMs = millis(); }
      else if (idle + 10000 >= offMs) {                    // last 10 s: warn on the status bar
        char t[24]; snprintf(t, sizeof(t), "AUTO OFF IN %lus", (unsigned long)((offMs - idle + 999) / 1000));
-@@ -1320,43 +1330,45 @@
+@@ -1320,43 +1331,45 @@
  
  class PanoServerCb : public BLEServerCallbacks {
    void onConnect(BLEServer*) override { gUnlocked = (gLockKey == 0); bleConn = true; }
@@ -122,7 +130,7 @@
  };
  
  class PanoOtaCb : public BLECharacteristicCallbacks {
-@@ -1365,6 +1377,21 @@
+@@ -1365,6 +1378,21 @@
  static void otaNotify(const uint8_t* p, size_t n) { if (bleOta && bleConn) { bleOta->setValue((uint8_t*)p, n); bleOta->notify(); } }
  static uint16_t bleMtu() { return (bleSrv && bleConn) ? bleSrv->getPeerMTU(bleSrv->getConnId()) : 23; }
  
@@ -144,7 +152,7 @@
  // "ID=3F2A91C4;ACT=1;VER=0.4;RES=OK"
  static bool gInfoPrint = false;                          // serial 'INFO': print the next INFO text
  static void bleUpdateInfo(bool notify) {
-@@ -1376,13 +1403,13 @@
+@@ -1376,13 +1404,13 @@
    char win[32];                                          // WIN=1: 'W' supported; WL=lo-hi while a window is set; WX=1 after it cleared itself
    snprintf(win, sizeof(win), ";WIN=1%s%s%s", winOn() ? ";WL=" : "", winOn() ? rangeName() : "", gWinAuto ? ";WX=1" : "");
    char s[360];
@@ -160,7 +168,7 @@
  }
  
  // Bluetooth name: S3 "파노체크-" (13 bytes), Plus2 "파노체크P2-" (15 bytes) + the name the user picked
-@@ -1461,6 +1488,11 @@
+@@ -1461,6 +1489,11 @@
  }
  
  static void bleService(uint32_t now) {
@@ -172,7 +180,7 @@
    const int c = bleCmd.exchange(-1);
    if (c >= 0) {
      markActive();
-@@ -1504,7 +1536,7 @@
+@@ -1504,7 +1537,7 @@
      else { markActive(); setWindow(lo, hi, "app"); }
    }
    static uint32_t last = 0;
@@ -181,7 +189,7 @@
    last = now;
    uint8_t p[20];
    float big = (sBig[0] >= '0' && sBig[0] <= '9') ? (float)atof(sBig) : 0.0f;
-@@ -1517,15 +1549,44 @@
+@@ -1517,15 +1550,44 @@
    memcpy(p + 4, &big, 4); memcpy(p + 8, &vib, 4); memcpy(p + 12, &mic, 4);
    uint16_t mgi = (uint16_t)lroundf(mg); memcpy(p + 16, &mgi, 2);
    p[18] = (uint8_t)(int8_t)lroundf(db); p[19] = (uint8_t)harm;
@@ -228,7 +236,7 @@
  static void bleUpdateInfo(bool) {}
  static uint16_t bleMtu() { return 185; }
  static void bleSetup() {}
-@@ -1760,7 +1821,8 @@
+@@ -1760,7 +1822,8 @@
      int c = Serial.read();
      if (c == '\r' || c == '\n') {
        line[n] = 0;
@@ -238,7 +246,7 @@
                                                                   (unsigned long)micHead.load(), (int)micOn.load(), (unsigned long)accHead.load(),
                                                                   (unsigned long)imuOverruns.load(), (unsigned long)imuErrors.load(), (int)gSlow, (unsigned long)imuLate.load(), (unsigned long)imuMaxUs.load());
        else if (strncmp(line, "ACT ", 4) == 0) tryActivateText(line + 4);
-@@ -2006,6 +2068,12 @@
+@@ -2006,6 +2069,12 @@
        if (bleConn) { showBanner("BT CONNECTED", TFT_BLUE, 2500); clearMax("connect"); }
        else         showBanner("BT DISCONNECTED", 0xC800, 2500);
      }
