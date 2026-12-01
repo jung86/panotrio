@@ -1,0 +1,14 @@
+diff --git a/../build-3.10/PanoTrio/PanoTrio.ino b/../build-3.11/PanoTrio/PanoTrio.ino
+index 4310dcc..754b68a 100644
+--- a/../build-3.10/PanoTrio/PanoTrio.ino
++++ b/../build-3.11/PanoTrio/PanoTrio.ino
+@@ -47 +47 @@ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.10";
++static const char* const APP_VER  = "3.11";
+@@ -1005,0 +1006,3 @@ static void toIdle() {                                  // back to HOLD (old res
++// 3.11: learnt after 3 s instead of 10 s (right after switching on the stick was unprotected for 10 s).
++// A motor still wins: it is recognised after two hits in a row (0.5 s), long before 3 s.
++static const uint32_t BG_LEARN_MS = 3000;
+@@ -1022 +1025 @@ static void bgTrack(const pano::Estimate& r, uint32_t now) {
+-    if (!gBgOn && now - gBgSince >= 10000) { gBgOn = true; if (Serial) Serial.printf("BG line %.1f Hz %.1f mg (ignored up to %.0f mg)\n", gBgHz, gBgMax, fmaxf(2.0f * gBgMax, gBgMax + 20.0f)); }
++    if (!gBgOn && now - gBgSince >= BG_LEARN_MS) { gBgOn = true; if (Serial) Serial.printf("BG line %.1f Hz %.1f mg (ignored up to %.0f mg)\n", gBgHz, gBgMax, fmaxf(2.0f * gBgMax, gBgMax + 20.0f)); }

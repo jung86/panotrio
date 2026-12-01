@@ -1,9 +1,9 @@
 {
- "ver": "3.10",
+ "ver": "3.11",
  "size": 1023536,
- "sha256": "28a2c9298099f9c992f41eea5464b471582120dc0a3844b1acd1ad5aedd9cf11",
- "sig": "uHuBGFOrhIXLWtcqwAl6TKJ4fs-iW7JbX1dOL2sVnQPN0d4Gjqz6enV2PWeABoZmW6jXTjEUbeyNLF0el7SYcg",
+ "sha256": "878487c54f08d067e63c053a97658c2e4fbbd68bf1506af2b742b57b9fdedf05",
+ "sig": "KbJBMHsZej7QMhRPB0zwd6RSqYqveFepaRluZS3x1YXGPK-BqIW6P8Ta4RIPsaocokXlRF-ZfzRfZrGOy1LARQ",
  "min": "3.4",
- "bin": "fw/PanoCheck-C3-3.10.app.bin",
- "note": "PC 본체 위처럼 일정한 배경 진동을 모터로 잘못 잡지 않게 고침"
+ "bin": "fw/PanoCheck-C3-3.11.app.bin",
+ "note": "켠 직후에도 배경 진동을 3초 만에 익혀 잘못 측정하지 않음"
 }
