@@ -1,0 +1,261 @@
+--- orig.ino
++++ PanoTrio.ino
+@@ -31,6 +31,7 @@
+ #include "pano_splash.h"
+ #include "pano_act.h"
+ #include "pano_ota.h"
++class BLECharacteristic;   // forward decl for the auto-generated prototype of linkSendChar()
+ 
+ // One source, two sticks: M5StickS3 (ESP32-S3, BMI270) and M5StickC Plus2 (ESP32-PICO-V3-02, MPU6886,
+ // PDM microphone, CH9102 USB serial, no power-management chip). The Bluetooth protocol is the same;
+@@ -43,7 +44,7 @@
+ 
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.7";
++static const char* const APP_VER  = "3.8";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -74,6 +75,15 @@
+   return b;
+ }
+ static std::atomic<bool> bleConn{ false };         // phone connected over Bluetooth
++// 3.8: USB link. A phone whose Bluetooth cannot find the stick plugs it in with a USB-C data cable; the app then
++// talks over the USB serial port with the same bytes as Bluetooth: "@H" hello / keep-alive (about once a second),
++// "@C <hex>" = write to the command characteristic, "@R<S|T|I>" = read STAT / TEXT / INFO. The stick answers with
++// "@S <hex>", "@T <hex>", "@I <hex>" lines (each starting on a new line, so debug prints cannot break them).
++// No "@H" for 4 s = the app went away (like a Bluetooth disconnect). Firmware updates still go over Bluetooth / cable install.
++static std::atomic<bool> usbLink{ false };
++static volatile uint32_t usbLinkAt = 0;
++static bool appConn() { return bleConn || usbLink; }
++static uint8_t connTag() { return bleConn ? 1 : usbLink ? 2 : 0; }
+ static char gDevId[9]   = "00000000";                // this stick's ID (from its MAC address)
+ static bool gActivated  = false;                     // a valid activation code is stored
+ static char gActResult[8] = "";                      // "", "OK" or "BAD" after the last attempt
+@@ -571,7 +581,8 @@
+     M5.Display.setTextColor(TFT_BLACK, col);
+   } else M5.Display.drawString(rangeName(), 120, 1);   // range, or the app's window "320-590"
+   char b[16];
+-  if (gBatt >= 0) snprintf(b, sizeof(b), "%s%d%%", bleConn ? "BT " : "", gBatt); else snprintf(b, sizeof(b), "%s--%%", bleConn ? "BT " : "");
++  const char* cn = bleConn ? "BT " : usbLink ? "USB " : "";
++  if (gBatt >= 0) snprintf(b, sizeof(b), "%s%d%%", cn, gBatt); else snprintf(b, sizeof(b), "%s--%%", cn);
+   M5.Display.setTextDatum(top_right);
+   M5.Display.drawString(b, 236, 1);
+ }
+@@ -598,14 +609,14 @@
+ static void drawScreen() {
+   static char pBig[12] = "?", pV[20] = "?", pM[20] = "?", pStatus[32] = "?";
+   static uint16_t pcStatus = 0, pcBig = 0;
+-  static int pBatt = -2; static uint8_t pMode = 255, pRange = 255; static bool pBle = false; static uint16_t pLive = 0xFFFE;
++  static int pBatt = -2; static uint8_t pMode = 255, pRange = 255; static uint8_t pBle = 0; static uint16_t pLive = 0xFFFE;
+   const bool all = gRedrawAll;
+   M5.Display.startWrite();
+   if (all) M5.Display.fillScreen(TFT_BLACK);
+   const uint16_t lk = liveKey();
+   const uint32_t wk = winOn() ? ((uint32_t)gWinLo << 16 | gWinHi) : 0;   // window shown instead of the range name
+   static uint32_t pWin = 0xFFFFFFFF;
+-  if (all || pBatt != gBatt || pMode != gMode || pRange != gRange || pBle != bleConn || pLive != lk || pWin != wk) { drawHeader(); pBatt = gBatt; pMode = gMode; pRange = gRange; pBle = bleConn; pLive = lk; pWin = wk; }
++  if (all || pBatt != gBatt || pMode != gMode || pRange != gRange || pBle != connTag() || pLive != lk || pWin != wk) { drawHeader(); pBatt = gBatt; pMode = gMode; pRange = gRange; pBle = connTag(); pLive = lk; pWin = wk; }
+ 
+   // big pano value only (no rpm), 1.4x seven-segment digits.
+   // Above gHotHz the number turns red and shakes / flashes (drawn off-screen first: no flicker).
+@@ -1279,7 +1290,7 @@
+     gMicPause.store(pause);
+   }
+   if (gOffMin && !usb) {                                 // never on USB; with the phone app connected after 20 min (or the set time if longer)
+-    const uint32_t offMs = (uint32_t)(bleConn && gOffMin < 20 ? 20 : gOffMin) * 60000u;
++    const uint32_t offMs = (uint32_t)(appConn() && gOffMin < 20 ? 20 : gOffMin) * 60000u;
+     if (idle >= offMs) { if (Serial) Serial.printf("AUTO OFF\n"); powerOffNow(); gActiveMs = millis(); }
+     else if (idle + 10000 >= offMs) {                    // last 10 s: warn on the status bar
+       char t[24]; snprintf(t, sizeof(t), "AUTO OFF IN %lus", (unsigned long)((offMs - idle + 999) / 1000));
+@@ -1320,43 +1331,45 @@
+ 
+ class PanoServerCb : public BLEServerCallbacks {
+   void onConnect(BLEServer*) override { gUnlocked = (gLockKey == 0); bleConn = true; }
+-  void onDisconnect(BLEServer*) override { gWinPending = false; gWinDisc = true; bleConn = false; ota::onDisconnect(); BLEDevice::startAdvertising(); }
++  void onDisconnect(BLEServer*) override { if (!usbLink) { gWinPending = false; gWinDisc = true; } bleConn = false; ota::onDisconnect(); BLEDevice::startAdvertising(); }
+ };
+-class PanoCmdCb : public BLECharacteristicCallbacks {
+-  void onWrite(BLECharacteristic* c) override {
+-    auto v = c->getValue();
+-    if (v.length() >= 18 && v[0] == 'A' && (uint8_t)v[1] < 4) {   // activation code, 4 pieces of 16 bytes
++static void cmdIn(const uint8_t* v, size_t len) {        // a write to the command characteristic (Bluetooth or USB link)
++  {
++    if (len >= 18 && v[0] == 'A' && (uint8_t)v[1] < 4) {   // activation code, 4 pieces of 16 bytes
+       const int i = (uint8_t)v[1];
+       for (int j = 0; j < 16; ++j) gActBuf[i * 16 + j] = (uint8_t)v[2 + j];
+       if (i == 0) gActMask = 1; else gActMask |= (uint8_t)(1 << i);
+       if (gActMask == 0x0F) { gActMask = 0; gActPending = true; }
+-    } else if (v.length() >= 19 && v[0] == 'V' && (uint8_t)v[1] < 4) {   // removal code: 'V', piece, 16 bytes, level
++    } else if (len >= 19 && v[0] == 'V' && (uint8_t)v[1] < 4) {   // removal code: 'V', piece, 16 bytes, level
+       const int i = (uint8_t)v[1];
+       for (int j = 0; j < 16; ++j) gRvkBuf[i * 16 + j] = (uint8_t)v[2 + j];
+       if (i == 0) { gRvkMask = 1; gRvkInLv = (uint8_t)v[18]; } else gRvkMask |= (uint8_t)(1 << i);
+       if (gRvkMask == 0x0F) { gRvkMask = 0; gRvkPending = true; }
+-    } else if (v.length() >= 8 && v[0] == 'G') {          // condition result: 'G', grade, score, hz*10 u16, mA u16, tag
++    } else if (len >= 8 && v[0] == 'G') {          // condition result: 'G', grade, score, hz*10 u16, mA u16, tag
+       for (int j = 0; j < 7; ++j) gCnd[j] = (uint8_t)v[1 + j];
+       gCndPending = true;
+-    } else if (v.length() >= 3 && v[0] == 'g') {          // live score (shown small in the header)
++    } else if (len >= 3 && v[0] == 'g') {          // live score (shown small in the header)
+       onLiveScore((uint8_t)v[1], (uint8_t)v[2]);
+-    } else if (v.length() >= 5 && (v[0] == 'K' || v[0] == 'L')) {  // lock: 'K' + key = unlock, 'L' + key = set lock (0 = remove)
++    } else if (len >= 5 && (v[0] == 'K' || v[0] == 'L')) {  // lock: 'K' + key = unlock, 'L' + key = set lock (0 = remove)
+       gKeyVal = (uint32_t)(uint8_t)v[1] | ((uint32_t)(uint8_t)v[2] << 8) | ((uint32_t)(uint8_t)v[3] << 16) | ((uint32_t)(uint8_t)v[4] << 24);
+       gKeyCmd = v[0];
+-    } else if (v.length() >= 5 && v[0] == 'T') {          // phone time: 'T' + local seconds since 1970 (u32 LE)
++    } else if (len >= 5 && v[0] == 'T') {          // phone time: 'T' + local seconds since 1970 (u32 LE)
+       gTimeIn = (uint32_t)(uint8_t)v[1] | ((uint32_t)(uint8_t)v[2] << 8) | ((uint32_t)(uint8_t)v[3] << 16) | ((uint32_t)(uint8_t)v[4] << 24);
+       gTimePending = true;
+-    } else if (v.length() >= 1 && v.length() <= 17 && v[0] == 'N' && !gNamePending.load()) {   // Bluetooth name: 'N' + up to 16 UTF-8 bytes
+-      const size_t n = v.length() - 1;
++    } else if (len >= 1 && len <= 17 && v[0] == 'N' && !gNamePending.load()) {   // Bluetooth name: 'N' + up to 16 UTF-8 bytes
++      const size_t n = len - 1;
+       for (size_t j = 0; j < n; ++j) gNameIn[j] = v[1 + j];
+       gNameIn[n] = 0; gNamePending = true;
+-    } else if (v.length() >= 5 && v[0] == 'W') {          // search window: 'W', lo Hz u16 LE, hi Hz u16 LE (0 0 = none)
++    } else if (len >= 5 && v[0] == 'W') {          // search window: 'W', lo Hz u16 LE, hi Hz u16 LE (0 0 = none)
+       gWinInLo = (uint16_t)((uint8_t)v[1] | ((uint8_t)v[2] << 8)); gWinInHi = (uint16_t)((uint8_t)v[3] | ((uint8_t)v[4] << 8));
+       gWinPending = true;
+-    } else if (v.length() >= 4 && v[0] == 'P') {          // setting: 'P', id, value (16 bit)
++    } else if (len >= 4 && v[0] == 'P') {          // setting: 'P', id, value (16 bit)
+       gSetId = (uint8_t)v[1]; gSetVal = (uint8_t)v[2] | ((uint8_t)v[3] << 8); gSetPending = true;
+-    } else if (v.length() >= 2) bleCmd = ((uint8_t)v[0] << 8) | (uint8_t)v[1];
++    } else if (len >= 2) bleCmd = ((uint8_t)v[0] << 8) | (uint8_t)v[1];
+   }
++}
++class PanoCmdCb : public BLECharacteristicCallbacks {
++  void onWrite(BLECharacteristic* c) override { auto v = c->getValue(); cmdIn((const uint8_t*)v.c_str(), v.length()); }
+ };
+ 
+ class PanoOtaCb : public BLECharacteristicCallbacks {
+@@ -1365,6 +1378,21 @@
+ static void otaNotify(const uint8_t* p, size_t n) { if (bleOta && bleConn) { bleOta->setValue((uint8_t*)p, n); bleOta->notify(); } }
+ static uint16_t bleMtu() { return (bleSrv && bleConn) ? bleSrv->getPeerMTU(bleSrv->getConnId()) : 23; }
+ 
++// USB link: one line "\n@<t> <hex>\n" written at once
++static void linkSend(char t, const uint8_t* p, size_t n) {
++  if (!usbLink || !Serial) return;
++  static const char hx[] = "0123456789abcdef";
++  char b[740]; size_t o = 0;
++  b[o++] = '\n'; b[o++] = '@'; b[o++] = t; b[o++] = ' ';
++  for (size_t i = 0; i < n && o + 3 < sizeof(b); ++i) { b[o++] = hx[p[i] >> 4]; b[o++] = hx[p[i] & 15]; }
++  b[o++] = '\n';
++  Serial.write((const uint8_t*)b, o);
++}
++static void linkSendChar(char t, BLECharacteristic* c) {
++  if (!c) return;
++  auto v = c->getValue(); linkSend(t, (const uint8_t*)v.c_str(), v.length());
++}
++
+ // "ID=3F2A91C4;ACT=1;VER=0.4;RES=OK"
+ static bool gInfoPrint = false;                          // serial 'INFO': print the next INFO text
+ static void bleUpdateInfo(bool notify) {
+@@ -1376,13 +1404,13 @@
+   char win[32];                                          // WIN=1: 'W' supported; WL=lo-hi while a window is set; WX=1 after it cleared itself
+   snprintf(win, sizeof(win), ";WIN=1%s%s%s", winOn() ? ";WL=" : "", winOn() ? rangeName() : "", gWinAuto ? ";WX=1" : "");
+   char s[360];
+-  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
++  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
+                         gBright, VIB_MIN_MG, (unsigned long)(gWaitMs / 100), gHotHz, gDimS, gOffMin, (int)gSave, (int)gSbOff, gBatt, (int)usb, (int)(gLockKey != 0), (int)gUnlocked, gRvkLv, (int)gDir, (int)gRelayHigh, (int)gClk, (int)gClk12, (int)gClkBat, gClkBr, gMicAmp * 10.0f,
+                         gBname[0] ? ";BNM=" : "", gBname, win, hw);
+   if (len >= (int)sizeof(s) && Serial) Serial.printf("INFO cut (%d)\n", len);
+   if (gInfoPrint && Serial) { gInfoPrint = false; Serial.printf("INFO %s (%u bytes)\n", s, (unsigned)strlen(s)); }
+   bleInfo->setValue((uint8_t*)s, strlen(s));
+-  if (notify) bleInfo->notify();
++  if (notify) { bleInfo->notify(); linkSend('I', (const uint8_t*)s, strlen(s)); }
+ }
+ 
+ // Bluetooth name: S3 "파노체크-" (13 bytes), Plus2 "파노체크P2-" (15 bytes) + the name the user picked
+@@ -1461,6 +1489,11 @@
+ }
+ 
+ static void bleService(uint32_t now) {
++  if (usbLink && now - usbLinkAt > 4000u && (int32_t)(now - usbLinkAt) > 0) {   // the app stopped sending "@H"
++    usbLink = false;
++    if (!bleConn) { gWinPending = false; gWinDisc = true; }
++    if (Serial) Serial.printf("USB link off\n");
++  }
+   const int c = bleCmd.exchange(-1);
+   if (c >= 0) {
+     markActive();
+@@ -1504,7 +1537,7 @@
+     else { markActive(); setWindow(lo, hi, "app"); }
+   }
+   static uint32_t last = 0;
+-  if (!bleConn || now - last < (gDimmed ? 1000u : 250u)) return;   // 4x a second, once a second in standby
++  if (!appConn() || now - last < (gDimmed ? 1000u : 250u)) return;   // 4x a second, once a second in standby
+   last = now;
+   uint8_t p[20];
+   float big = (sBig[0] >= '0' && sBig[0] <= '9') ? (float)atof(sBig) : 0.0f;
+@@ -1517,15 +1550,44 @@
+   memcpy(p + 4, &big, 4); memcpy(p + 8, &vib, 4); memcpy(p + 12, &mic, 4);
+   uint16_t mgi = (uint16_t)lroundf(mg); memcpy(p + 16, &mgi, 2);
+   p[18] = (uint8_t)(int8_t)lroundf(db); p[19] = (uint8_t)harm;
+-  bleStat->setValue(p, sizeof(p)); bleStat->notify();
++  bleStat->setValue(p, sizeof(p)); if (bleConn) bleStat->notify(); linkSend('S', p, sizeof(p));
+   static char lastText[32] = "?";
+   if (strcmp(lastText, sStatus) != 0 || now % 2000 < 250) {
+     strcpy(lastText, sStatus);
+     char t[21]; strncpy(t, sStatus, 20); t[20] = 0;
+-    bleText->setValue((uint8_t*)t, strlen(t)); bleText->notify();
++    bleText->setValue((uint8_t*)t, strlen(t)); if (bleConn) bleText->notify(); linkSend('T', (const uint8_t*)t, strlen(t));
++  }
++}
++static size_t hexDecode(const char* s, uint8_t* out, size_t cap) {
++  auto hv = [](char c) -> int { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
++  size_t k = 0;
++  while (k < cap) { const int a = hv(s[0]); if (a < 0) break; const int b = hv(s[1]); if (b < 0) break; out[k++] = (uint8_t)(a << 4 | b); s += 2; }
++  return k;
++}
++static void usbLinkLine(const char* s) {                 // one "@..." line from the app (the leading '@' removed)
++  const uint32_t now = millis();
++  if (s[0] == 'H') {                                     // hello / keep-alive
++    usbLinkAt = now ? now : 1;
++    if (!usbLink) {
++      if (!bleConn) gUnlocked = (gLockKey == 0);           // like a new Bluetooth connection
++      usbLink = true;
++      if (Serial) Serial.printf("USB link on\n");
++      bleUpdateInfo(false);
++      linkSendChar('T', bleText); linkSendChar('S', bleStat); linkSendChar('I', bleInfo);
++    }
++    return;
++  }
++  if (!usbLink) return;
++  usbLinkAt = now ? now : 1;
++  if (s[0] == 'C' && s[1] == ' ') { uint8_t b[96]; const size_t k = hexDecode(s + 2, b, sizeof(b)); if (k) cmdIn(b, k); }
++  else if (s[0] == 'R') {                                // read
++    if (s[1] == 'I') { bleUpdateInfo(false); linkSendChar('I', bleInfo); }
++    else if (s[1] == 'S') linkSendChar('S', bleStat);
++    else if (s[1] == 'T') linkSendChar('T', bleText);
+   }
+ }
+ #else
++static void usbLinkLine(const char*) {}
+ static void bleUpdateInfo(bool) {}
+ static uint16_t bleMtu() { return 185; }
+ static void bleSetup() {}
+@@ -1760,7 +1822,8 @@
+     int c = Serial.read();
+     if (c == '\r' || c == '\n') {
+       line[n] = 0;
+-      if (n > 0 && strcmp(line, "ID") == 0 && Serial) Serial.printf("ID %s %s %s activated=%d mic=%lu(%d) imu=%lu ov=%lu err=%lu slow=%d late=%lu maxus=%lu\n", gDevId, APP_NAME, APP_VER, (int)gActivated,
++      if (n > 1 && line[0] == '@') usbLinkLine(line + 1);  // USB link (app)
++      else if (n > 0 && strcmp(line, "ID") == 0 && Serial) Serial.printf("ID %s %s %s activated=%d mic=%lu(%d) imu=%lu ov=%lu err=%lu slow=%d late=%lu maxus=%lu\n", gDevId, APP_NAME, APP_VER, (int)gActivated,
+                                                                  (unsigned long)micHead.load(), (int)micOn.load(), (unsigned long)accHead.load(),
+                                                                  (unsigned long)imuOverruns.load(), (unsigned long)imuErrors.load(), (int)gSlow, (unsigned long)imuLate.load(), (unsigned long)imuMaxUs.load());
+       else if (strncmp(line, "ACT ", 4) == 0) tryActivateText(line + 4);
+@@ -2006,6 +2069,12 @@
+       if (bleConn) { showBanner("BT CONNECTED", TFT_BLUE, 2500); clearMax("connect"); }
+       else         showBanner("BT DISCONNECTED", 0xC800, 2500);
+     }
++    static bool lastUsb = false;
++    if (usbLink != lastUsb) {
++      lastUsb = usbLink; markActive();
++      if (lastUsb) { showBanner("USB CONNECTED", TFT_BLUE, 2500); if (!bleConn) clearMax("connect"); }
++      else         showBanner("USB DISCONNECTED", 0xC800, 2500);
++    }
+   }
+ 
+   switch (gMode) {
