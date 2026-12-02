@@ -1,9 +1,9 @@
 {
- "ver": "3.11",
- "size": 1024352,
- "sha256": "df4ba0af6739f59235eda18f8337bf31a4b2da2d7a2bc8388443797da889e895",
- "sig": "aANpdqYLd9GObk9eePoH7DSru5lQ9XuPd90R9aMYAxIfyl5VcLBk1NW1kqiI21M8DS33YSQ4FwF4EJrFDKl70A",
+ "ver": "3.12",
+ "size": 1024848,
+ "sha256": "77ec7be1a481ca41ce61503c6d18e6a246c1db355740dcda4f0b56444ccb6ac2",
+ "sig": "utbpsM3a5L_ZHM193aNxDiVSG_yiJIcYHHcoURViCvLWVj5TE7usTkX-K0a4nGr6gGAW8epHJd0rBVuTMsylbw",
  "min": "3.4",
- "bin": "fw/PanoCheck-C3-3.11.app.bin",
- "note": "켠 직후에도 배경 진동을 3초 만에 익힘, 모터 전압·전류 센서(INA219) 지원"
+ "bin": "fw/PanoCheck-C3-3.12.app.bin",
+ "note": "Mic 모드에서 진동 없이 소리만으로 측정 (오류 #58)"
 }
