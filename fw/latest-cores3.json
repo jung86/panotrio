@@ -1,9 +1,9 @@
 {
- "ver": "3.10",
- "size": 1023536,
- "sha256": "28a2c9298099f9c992f41eea5464b471582120dc0a3844b1acd1ad5aedd9cf11",
- "sig": "uHuBGFOrhIXLWtcqwAl6TKJ4fs-iW7JbX1dOL2sVnQPN0d4Gjqz6enV2PWeABoZmW6jXTjEUbeyNLF0el7SYcg",
+ "ver": "3.11",
+ "size": 1024352,
+ "sha256": "df4ba0af6739f59235eda18f8337bf31a4b2da2d7a2bc8388443797da889e895",
+ "sig": "aANpdqYLd9GObk9eePoH7DSru5lQ9XuPd90R9aMYAxIfyl5VcLBk1NW1kqiI21M8DS33YSQ4FwF4EJrFDKl70A",
  "min": "3.4",
- "bin": "fw/PanoCheck-C3-3.10.app.bin",
- "note": "PC 본체 위처럼 일정한 배경 진동을 모터로 잘못 잡지 않게 고침"
+ "bin": "fw/PanoCheck-C3-3.11.app.bin",
+ "note": "켠 직후에도 배경 진동을 3초 만에 익힘, 모터 전압·전류 센서(INA219) 지원"
 }
