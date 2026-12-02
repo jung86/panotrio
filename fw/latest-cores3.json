@@ -1,9 +1,9 @@
 {
- "ver": "3.13",
- "size": 1025488,
- "sha256": "2312a2577748cab0a36598bb698ba7c6a51d1b90b96bb4f6158f4ea49ea7ed74",
- "sig": "EsCkb6JbIOKTeIuFr0NEqNZZ5KaF0IedV75SGrx-ZLhX6_RvM0ovPAXFeNJuJ7WXmi3pBZE0-4cBMLhMf-Pd6A",
+ "ver": "3.14",
+ "size": 1025712,
+ "sha256": "92cef49eeec947ab7d7b4db727498b5b8eed9251723c12cc00bda5914d4866c1",
+ "sig": "CBG_3PHf9g-mILu0xIcGuFUllgt-0TKAu7KlLDLQWDqkYZFuBrUcSQd4iaFmGRH_m8NCfjHqnugyh59BLclXVw",
  "min": "3.4",
- "bin": "fw/PanoCheck-C3-3.13.app.bin",
- "note": "Mic 모드(소리만)에서 절반 값으로 나오던 것 고침 (오류 #60)"
+ "bin": "fw/PanoCheck-C3-3.14.app.bin",
+ "note": "측정 범위가 LOW면 화면 머리줄이 빨강, 버튼으로 범위를 바꾸면 크게 알림"
 }
