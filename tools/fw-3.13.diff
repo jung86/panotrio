@@ -1,0 +1,45 @@
+diff --git a/../build-3.12/PanoTrio/PanoTrio.ino b/../build-3.13/PanoTrio/PanoTrio.ino
+index b8c4434..9ec0162 100644
+--- a/../build-3.12/PanoTrio/PanoTrio.ino
++++ b/../build-3.13/PanoTrio/PanoTrio.ino
+@@ -48 +48 @@ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.12";
++static const char* const APP_VER  = "3.13";
+@@ -870,0 +871 @@ static bool measureBoth() {
++  const float freeAltF = dsp.altF, freeAltE = dsp.altE; const bool freeAltTop = dsp.altTop;   // before guidedMic reuses the spectrum
+@@ -873,0 +875,6 @@ static bool measureBoth() {
++      // 3.13: the strongest line belongs to 2x and 2x explains most of the sound: the lower line is a half-frequency
++      // side line, not the motor (error #58 follow-up: 214.5 Hz shown, Fano Checker 429.2 Hz)
++      if (freeAltTop && freeAltE >= 0.6f && freeAltF >= rangeMin() && freeAltF <= rangeMax()) {
++        if (Serial) Serial.printf("MIC 2x %.1f -> %.1f (%.0f%%)\n", free.freq, freeAltF, freeAltE * 100.0f);
++        free.freq = freeAltF;
++      }
+diff --git a/../build-3.12/PanoTrio/pano_dsp.h b/../build-3.13/PanoTrio/pano_dsp.h
+index ca21d3b..9a3960b 100644
+--- a/../build-3.12/PanoTrio/pano_dsp.h
++++ b/../build-3.13/PanoTrio/pano_dsp.h
+@@ -249,0 +250,22 @@ public:
++    // 3.13: the same sound read at 2x (for sound-only results): share of the power the lines of 2 x bestF explain,
++    // and whether the strongest line is one of them. Motors whose sound carries a weak half-frequency line made the
++    // search above pick f/2 (S3 sound only: 214.5 Hz on a 429 Hz motor).
++    altF = 0; altE = 0; altTop = false;
++    {
++      float f = 2.0f * bestF; double ex = 0;
++      for (int pass = 0; pass < 2; ++pass) {
++        double num = 0, den = 0; ex = 0;
++        for (int j = 0; j < npk; ++j) {
++          int mth = (int)lrintf(pkF[j] / f);
++          if (mth < 1) continue;
++          float tol = (pass == 0 ? 0.9f : 0.6f) * binHz + (pass == 0 ? 0.008f : 0.004f) * pkF[j];
++          if (fabsf(pkF[j] - mth * f) > tol) continue;
++          ex += pkP[j];
++          num += (double)pkP[j] * pkF[j] * mth; den += (double)pkP[j] * mth * mth;
++          if (pass == 1 && j == 0) altTop = true;
++        }
++        if (den <= 0) break;
++        if (pass == 0) f = (float)(num / den);
++      }
++      if (ex > 0) { altF = f; altE = (float)(ex / total); }
++    }
+@@ -290,0 +313 @@ public:
++  float altF = 0, altE = 0; bool altTop = false;          // 2x reading of the last estimateMic() (3.13)

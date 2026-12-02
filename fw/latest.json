@@ -1,9 +1,9 @@
 {
- "ver": "3.12",
- "size": 1054576,
- "sha256": "c4634ba02f55ef251a314a2a0bc6a90e25030afd8f7e7995dad548bbe2330eca",
- "sig": "4eQVqAIOeTEmVijYVos_GUG9euj51G9FV_beX7b-O1NtGHWtE9KGdM4OA3JSwo6UCiIbxiVV-aKV9hzLyjhkxg",
+ "ver": "3.13",
+ "size": 1055280,
+ "sha256": "fb8672b2a6beb8bc0abb54c299bac181b1b9a08aeb9563a0d924de42e42ac601",
+ "sig": "8QlvlAVejug5f4cZf2Gr5yRkSRJwqBP6Halz-OLk1Vj8sAfVH3Cf0W7urKB4rNx2MM9wR2SgiCiqEgQV20-e8A",
  "min": "3.2",
- "bin": "fw/PanoCheck-3.12.app.bin",
- "note": "Mic 모드에서 진동 없이 소리만으로 측정 (오류 #58)"
+ "bin": "fw/PanoCheck-3.13.app.bin",
+ "note": "Mic 모드(소리만)에서 절반 값으로 나오던 것 고침 (오류 #60)"
 }
