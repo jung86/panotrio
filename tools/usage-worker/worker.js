@@ -17,7 +17,7 @@
 //   GET /api/sticks·/api/errors·/api/tg, POST /api/tg/link·/api/tg/test·/api/me/tg만 씀(나머지는 제작자만). GET /api/admins, POST /api/admins/add {code, name(제작자가 정한 이름)}, /api/admins/name {kid, name}, /api/admins/del {kid}, /api/admins/tg {kid, on}.
 // ADMIN_TOKEN은 코드에 없음: `npx wrangler secret put ADMIN_TOKEN`으로 넣음.
 // 폰 알림(업데이트 소식): GET /push/key · POST /push/sub {sub, hw, id, plat} (off:true면 지움) · GET /push/last?e=<id>, 10분마다 cron이 새 버전을 보고 보냄.
-// 모터 랭킹(앱 30e·30g): POST /rk/join {rid,nick}(닉네임은 폰마다 처음 한 번만 등록, 겹치면 409) · GET /rk/me?rid= · POST /rk · GET /rk?m=&v=&rid= · POST /rk/off · 닉네임 변경은 제작자만 POST /api/rk/nick {n,nick} · POST /api/rk/del {n} (제작자). 공개 동의한 폰만 올림, 스틱 ID는 공개 안 함.
+// 모터 랭킹(앱 30e·30g): POST /rk/join {rid,nick}(닉네임은 폰마다 처음 한 번만 등록, 겹치면 409) · GET /rk/me?rid= · POST /rk · GET /rk?m=&v=&rid= · POST /rk/off · 닉네임 변경은 제작자만 POST /api/rk/nick {n,nick} · POST /api/rk/del {n} (제작자). 제작자만 GET /api/rk/all: 모든 기록 + 스틱 ID·허락 목록 이름(관리 화면 「모터 랭킹 기록」, 복사·CSV). 공개 동의한 폰만 올림, 스틱 ID는 공개 안 함.
 //   GET /api/push 구독 수·보낸 소식 · POST /api/push/check 지금 확인 (제작자만). 키는 처음 쓸 때 워커가 만들어 kv 표에 둠.
 // 기록 백업(앱 2026-12-02a): POST /bk {id, sid, data, n, base} · GET /bk?id= · POST /bk/del {id}, 앱이 암호화해서 보냄(서버는 못 읽음). GET /api/bk 수·크기(제작자만).
 // 텔레그램 알림(선택): `npx wrangler secret put TG_TOKEN`(BotFather가 준 봇 토큰). 봇에게 아무 말이나 보낸 뒤 관리 화면 [텔레그램 연결]을 누르면
@@ -545,6 +545,13 @@ async function rkMine(req, env, off) {
   await env.DB.prepare('DELETE FROM rk WHERE rid = ?1').bind(rid).run();   // the registered nickname stays
   return json({ ok: true });
 }
+async function rkAll(env) {                              // maker only: every ranking row with stick ID and the app's name for it (연구용 복사·CSV)
+  await rkTable(env); await peopleTable(env);
+  const r = await env.DB.prepare(`SELECT rk.n, rk.sid, rk.nick, rk.mname, rk.mtype, rk.vb, rk.hz, rk.v, rk.hz3, rk.sc, rk.t, people.name AS pname,
+    (SELECT COUNT(DISTINCT r2.rid) FROM rk r2 WHERE r2.sid = rk.sid) AS phones
+    FROM rk LEFT JOIN people ON people.id = rk.sid ORDER BY rk.mtype, rk.hz3 DESC LIMIT 5000`).all();
+  return json({ rows: r.results || [], now: Date.now() }, 200, { 'Cache-Control': 'no-store' });
+}
 async function rkDel(env, b) {                            // maker: take one motor (all its voltage rows) off the list
   await rkTable(env);
   const x = await env.DB.prepare('SELECT rid, mname, mtype FROM rk WHERE n = ?1').bind(+b.n || 0).first();
@@ -643,6 +650,7 @@ async function route(req, env, ctx) {
         if (p === '/api/admins/tg' && req.method === 'POST') { const b = await req.json(); await adminsTable(env); await env.DB.prepare('UPDATE admins SET tg = ?2 WHERE kid = ?1').bind(String(b.kid || ''), b.on ? 1 : 0).run(); return json({ ok: true }); }
         if (p === '/api/people' && req.method === 'POST') return await setPeople(req, env);
         if (p === '/api/rk/nick' && req.method === 'POST') return await rkSetNick(env, await req.json());
+        if (p === '/api/rk/all' && req.method === 'GET') return await rkAll(env);
         if (p === '/api/rk/del' && req.method === 'POST') return await rkDel(env, await req.json());
         if (p === '/api/rvk' && req.method === 'POST') return await rvkAdd(env, await req.json());
         if (p === '/api/push' && req.method === 'GET') return json(await pushState(env));
@@ -708,7 +716,9 @@ button{cursor:pointer}button.pri{background:var(--acc);border-color:var(--acc);c
 #msg{margin-bottom:10px}
 .err .rep{margin-top:6px;padding:8px 10px;border-left:3px solid var(--acc);background:#1b1b1d;border-radius:0 4px 4px 0;white-space:pre-wrap;word-break:break-all}
 .err .rbox{display:none;margin-top:6px}.err .rbox textarea{width:100%;min-height:76px;font:inherit;border-radius:4px;border:1px solid var(--line);background:#0e0e10;color:var(--fg);padding:8px}
-.view [data-ereply],.view .rbox,.view [data-edone],.view [data-edel],.view [data-del],.view .del,.view #tgBox{display:none!important}.view .note{pointer-events:none;border-color:transparent}
+.rkt{width:100%;border-collapse:collapse;font-size:13px}.rkt th,.rkt td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}.rkt th{color:var(--mute);font-weight:400;position:sticky;top:0;background:var(--card)}.rkt td.r{text-align:right;font-variant-numeric:tabular-nums}
+#rkWrap{max-height:520px;overflow:auto;margin-top:8px}select{font:inherit;border-radius:4px;border:1px solid var(--line);background:#1b1b1d;color:var(--fg);padding:8px}
+.view [data-ereply],.view .rbox,.view [data-edone],.view [data-edel],.view [data-del],.view .del,.view #tgBox,.view #rkCard{display:none!important}.view .note{pointer-events:none;border-color:transparent}
 </style></head><body><main>
 <h1>파노체크 사용 현황</h1>
 <div class="card" id="login"><div style="margin-bottom:8px">관리자 비밀번호</div>
@@ -724,6 +734,9 @@ button{cursor:pointer}button.pri{background:var(--acc);border-color:var(--acc);c
 <div id="errList"></div>
 <div class="mute" style="margin-top:8px">[복사]를 누르면 오류 내용이 통째로 복사됩니다. Claude에게 붙여 넣으면 고칠 수 있습니다. [답변]으로 답을 보내면 보낸 사람 앱에 뜨고(알림 켠 폰은 폰 알림도), 답을 보낸 보고는 해결로 표시됩니다.</div>
 <div id="tgBox" style="margin-top:10px;padding-top:10px;border-top:1px solid #2a2a2e"><b>텔레그램 알림</b> <span class="mute" id="tgSt"></span><div class="acts" style="margin-top:6px"><button id="tgLink">텔레그램 연결</button><button id="tgTest">시험 알림</button></div><div class="mute" id="tgMsg"></div></div></div>
+<div class="card" id="rkCard" style="display:none"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="flex:1;min-width:160px">모터 랭킹 기록 <span class="mute" id="rkCount"></span></b><select id="rkSel"><option value="">모든 종류</option></select><button id="rkCopy" class="pri">전체 복사</button><button id="rkCsv">CSV 받기</button></div>
+<div id="rkWrap"></div><textarea id="rkTa" readonly style="display:none;width:100%;min-height:120px;margin-top:8px;font:12px ui-monospace,Consolas,monospace;background:#0e0e10;color:var(--fg);border:1px solid var(--line);border-radius:4px"></textarea>
+<div class="mute" style="margin-top:8px">제작자만 볼 수 있습니다(보기 전용 관리자·일반 사용자는 못 봄). 랭킹에 참여한 폰이 올린 모터별 최고 기록(0.5 V마다 한 줄)입니다. 「사람」은 앱 「허락한 사람」 이름, 3 V 환산은 파노×3÷전압. [전체 복사]는 표 그대로 복사돼 엑셀·구글 시트에 붙여 넣을 수 있고, [CSV 받기]는 파일로 저장합니다. 종류를 고르면 그 종류만 복사·저장됩니다.</div></div>
 </div></main>
 <script>
 const $=id=>document.getElementById(id);let tk='';try{tk=localStorage.getItem('pc-admin')||''}catch(e){}
@@ -781,7 +794,7 @@ async function load(){
     return '<div class="grp"><div class="ghd"><span class="nm">'+esc(p.name)+'</span><span class="tag">스틱 '+g.length+'개</span><span class="mute">'+(L?'<span class="'+(now-L<864e5?'on':'')+'">'+ago(L,now)+'</span> · 측정 7일 '+m7:'사용 기록 없음')+'</span></div>'+g.map(r=>stickRow(r,true)).join('')+'</div>'}).join('')||'<div class="mute">아직 기록이 없습니다</div>';
   document.querySelectorAll('.note').forEach(i=>i.onchange=async()=>{try{await api('/api/note',{id:i.dataset.id,note:i.value});i.style.borderBottomColor='#69db7c'}catch(e){i.style.borderBottomColor='#ff6b6b'}});
   document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{if(!confirm(b.dataset.del+' 기록을 지울까요?\\n(다시 앱을 열면 새로 기록돼요)'))return;await api('/api/delete',{id:b.dataset.del});load()});
-  loadErrors();
+  loadErrors();if(d.role!=='view')loadRk();else $('rkCard').style.display='none';
 }
 let errs=[];
 function errText(e){return '[파노체크 오류 #'+e.n+']\\n사람: '+(e.name||'-')+' ('+(e.stick==='NOSTICK'?'스틱 없음':fid(e.stick))+')\\n시각: '+new Date(e.first).toLocaleString('ko-KR')+(e.cnt>1?' ~ '+new Date(e.t).toLocaleString('ko-KR')+' ('+e.cnt+'회)':'')+'\\n앱 '+(e.app||'-')+' · 펌웨어 '+(e.fw||'-')+' · '+(e.hw==='P2'?'Plus2':'S3')+' · '+(e.dev||e.plat||'-')+'\\n종류: '+(e.k==='user'?'사용자가 보냄':'자동 보고')+(e.memo?'\\n사용자 메모: '+e.memo:'')+'\\n내용: '+e.msg+(e.reply?'\\n보낸 답: '+e.reply:'')+(e.detail?'\\n\\n자세히:\\n'+e.detail:'')}
@@ -803,6 +816,29 @@ async function loadErrors(){
   document.querySelectorAll('[data-edone]').forEach(b=>b.onclick=async()=>{const e=byN(b.dataset.edone);await api('/api/errors/done',{id:e.n,done:!e.done});loadErrors()});
   document.querySelectorAll('[data-edel]').forEach(b=>b.onclick=async()=>{if(!confirm('이 오류를 지울까요?'))return;await api('/api/errors/delete',{id:+b.dataset.edel});loadErrors()});
 }
+const RKN={kit:'똥모터',rev:'렙튠',torque:'토크튠',atomic:'아토믹',light:'라이트대시',hyper:'하이퍼',mach:'마하',sprint:'스프린터',power:'파워대시',ultra:'울트라'};
+let rkRows=[];
+const rkDay=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const RKH=['날짜','닉네임','사람(허락 목록)','스틱 ID','모터 이름','모터 종류','전압 V','파노 Hz','3V 환산 Hz','점수'];
+const rkCells=x=>[rkDay(x.t),x.nick||'',x.pname||'',x.sid||'',x.mname||'',RKN[x.mtype]||x.mtype||'',x.v==null?'':(+x.v).toFixed(2),x.hz==null?'':(+x.hz).toFixed(1),x.hz3==null?'':(+x.hz3).toFixed(1),x.sc==null?'':x.sc];
+const rkShown=()=>{const k=$('rkSel').value;return rkRows.filter(x=>!k||x.mtype===k)};
+async function loadRk(){
+  let d;try{d=await api('/api/rk/all')}catch(e){$('rkCard').style.display='';$('rkWrap').innerHTML='<div class="mute">랭킹 기록을 읽지 못했습니다 ('+esc(e.message)+')</div>';return}
+  $('rkCard').style.display='';rkRows=d.rows||[];
+  const sel=$('rkSel'),cur=sel.value,cnt={};rkRows.forEach(x=>cnt[x.mtype]=(cnt[x.mtype]||0)+1);
+  sel.innerHTML='<option value="">모든 종류 ('+rkRows.length+')</option>'+Object.keys(RKN).filter(k=>cnt[k]).map(k=>'<option value="'+k+'"'+(k===cur?' selected':'')+'>'+RKN[k]+' ('+cnt[k]+')</option>').join('');
+  drawRk();
+}
+function drawRk(){
+  const L=rkShown(),ph=new Set(L.map(x=>x.sid)).size;
+  $('rkCount').textContent='· '+L.length+'줄 · 스틱 '+ph+'개';$('rkTa').style.display='none';
+  $('rkWrap').innerHTML=L.length?'<table class="rkt"><thead><tr>'+RKH.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+L.map(x=>{const c=rkCells(x);c[3]=c[3]?fid(c[3]):'';return '<tr>'+c.map((v,i)=>'<td'+(i>=6?' class="r"':'')+'>'+esc(v)+'</td>').join('')+'</tr>'}).join('')+'</tbody></table>':'<div class="mute">아직 랭킹에 올라온 기록이 없습니다</div>';
+}
+const rkTsv=()=>[RKH].concat(rkShown().map(rkCells)).map(r=>r.map(v=>String(v).replace(/[\\t\\r\\n]+/g,' ')).join('\\t')).join('\\n');
+const rkCsvTxt=()=>[RKH].concat(rkShown().map(rkCells)).map(r=>r.map(v=>{v=String(v);const f=/^[=+@-]/.test(v);return f||/[",\\r\\n]/.test(v)?'"'+(f?"'":'')+v.replace(/"/g,'""')+'"':v}).join(',')).join('\\r\\n');
+$('rkSel').onchange=drawRk;
+$('rkCopy').onclick=async()=>{const t=rkTsv(),b=$('rkCopy');try{await navigator.clipboard.writeText(t);b.textContent='복사됨 ('+rkShown().length+'줄)';setTimeout(()=>b.textContent='전체 복사',2500)}catch(e){const a=$('rkTa');a.value=t;a.style.display='block';a.focus();a.select();b.textContent='아래 글을 길게 눌러 복사'}};
+$('rkCsv').onclick=()=>{const k=$('rkSel').value,n='panocheck-ranking-'+(k||'all')+'-'+rkDay(Date.now()).slice(0,10)+'.csv';const u=URL.createObjectURL(new Blob(['\ufeff'+rkCsvTxt()],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download=n;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)};
 function tgShow(t){t=t||{};$('tgSt').textContent=!t.token?'· 꺼짐 (서버에 봇 토큰 없음)':t.chat?'· 켜짐':'· 봇에게 아무 말이나 보낸 뒤 [텔레그램 연결]';$('tgLink').style.display=t.token?'':'none';$('tgTest').style.display=t.chat?'':'none'}
 $('tgLink').onclick=async()=>{$('tgMsg').textContent='연결 중…';try{const r=await api('/api/tg/link',{});$('tgMsg').textContent=r.ok?'연결됐어요. 텔레그램에 인사 메시지가 왔는지 보세요.':r.error==='nomsg'?'봇에게 먼저 아무 말이나 보내고 다시 눌러 주세요':r.error==='badtoken'?'봇 토큰이 맞지 않아요':'연결하지 못했어요';loadErrors()}catch(e){$('tgMsg').textContent='연결하지 못했어요'}};
 $('tgTest').onclick=async()=>{try{const r=await api('/api/tg/test',{});$('tgMsg').textContent=r.ok?'보냈어요':'보내지 못했어요'}catch(e){$('tgMsg').textContent='보내지 못했어요'}};
