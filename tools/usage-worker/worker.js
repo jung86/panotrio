@@ -19,6 +19,7 @@
 // 폰 알림(업데이트 소식): GET /push/key · POST /push/sub {sub, hw, id, plat} (off:true면 지움) · GET /push/last?e=<id>, 10분마다 cron이 새 버전을 보고 보냄.
 // 모터 랭킹(앱 30e·30g): POST /rk/join {rid,nick}(닉네임은 폰마다 처음 한 번만 등록, 겹치면 409) · GET /rk/me?rid= · POST /rk · GET /rk?m=&v=&rid= · POST /rk/off · 닉네임 변경은 제작자만 POST /api/rk/nick {n,nick} · POST /api/rk/del {n} (제작자). 공개 동의한 폰만 올림, 스틱 ID는 공개 안 함.
 //   GET /api/push 구독 수·보낸 소식 · POST /api/push/check 지금 확인 (제작자만). 키는 처음 쓸 때 워커가 만들어 kv 표에 둠.
+// 기록 백업(앱 2026-12-02a): POST /bk {id, sid, data, n, base} · GET /bk?id= · POST /bk/del {id}, 앱이 암호화해서 보냄(서버는 못 읽음). GET /api/bk 수·크기(제작자만).
 // 텔레그램 알림(선택): `npx wrangler secret put TG_TOKEN`(BotFather가 준 봇 토큰). 봇에게 아무 말이나 보낸 뒤 관리 화면 [텔레그램 연결]을 누르면
 //   대화 번호를 찾아 kv 표에 저장(POST /api/tg/link), 새 오류 줄이 생길 때마다 그 대화로 알림. GET /api/tg 상태, POST /api/tg/test 시험.
 
@@ -551,6 +552,56 @@ async function rkDel(env, b) {                            // maker: take one mot
   return json({ ok: !!x });
 }
 
+// ---- 측정 기록 클라우드 백업 (앱 2026-12-02a). 폰을 바꿔도 기록이 남게.
+// 앱이 「백업 코드」(무작위 16자)를 만들고, 그 코드에서 id(sha256)와 암호 키를 만듦. 서버엔 id와 암호화된 덩어리만 옴(내용은 못 읽음).
+//   POST /bk {id, sid, data, n, base} : 저장. base = 앱이 마지막으로 안 저장 시각. 서버 것이 더 새로우면 409 {t} → 앱이 받아 합친 뒤 다시 보냄.
+//   GET  /bk?id= : {data, n, t}   POST /bk/del {id} : 지움
+//   sid는 사용 기록이 있고 차단·미활성이 아닌 스틱만(아무나 저장소를 채우지 못하게). 한 줄 최대 1.5 MB, 스틱 하나에 백업 5개까지.
+let bkReady = false;
+async function bkTable(env) {
+  if (bkReady) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS bk (id TEXT PRIMARY KEY, sid TEXT, data TEXT, n INTEGER, sz INTEGER, made INTEGER, t INTEGER, got INTEGER DEFAULT 0)').run();
+  bkReady = true;
+}
+const BK_MAX = 1500000;
+async function bkPost(req, env) {
+  const txt = await req.text(); if (txt.length > BK_MAX + 2000) return json({ error: 'big' }, 413);
+  let b; try { b = JSON.parse(txt); } catch (e) { return json({ error: 'bad' }, 400); }
+  const id = String(b.id || ''), sid = String(b.sid || '').toUpperCase(), data = String(b.data || ''), n = Math.max(0, Math.min(99999, +b.n || 0)), base = +b.base || 0;
+  if (!/^[0-9a-f]{64}$/.test(id) || !/^[0-9A-F]{8,16}$/.test(sid) || !/^[A-Za-z0-9+/=]{20,}$/.test(data)) return json({ error: 'bad' }, 400);
+  if (data.length > BK_MAX) return json({ error: 'big' }, 413);
+  await devCols(env); await rvkTable(env); await bkTable(env);
+  const st = await env.DB.prepare('SELECT act, (SELECT COUNT(*) FROM rvk WHERE rvk.id = sticks.id) AS rv FROM sticks WHERE id = ?1').bind(sid).first();
+  if (!st || st.act === 0 || st.rv) return json({ error: 'stick' }, 403);
+  const old = await env.DB.prepare('SELECT t FROM bk WHERE id = ?1').bind(id).first(), now = Date.now();
+  if (old && old.t !== base) return json({ error: 'newer', t: old.t }, 409);
+  if (!old) {
+    const c = await env.DB.prepare('SELECT COUNT(*) AS c FROM bk WHERE sid = ?1').bind(sid).first();
+    if (c && c.c >= 5) return json({ error: 'many' }, 429);
+  }
+  await env.DB.prepare(`INSERT INTO bk (id, sid, data, n, sz, made, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+    ON CONFLICT(id) DO UPDATE SET sid = ?2, data = ?3, n = ?4, sz = ?5, t = ?6`).bind(id, sid, data, n, data.length, now).run();
+  return json({ ok: true, t: now });
+}
+async function bkGet(url, env) {
+  const id = url.searchParams.get('id') || ''; if (!/^[0-9a-f]{64}$/.test(id)) return json({ error: 'bad' }, 400);
+  await bkTable(env);
+  const x = await env.DB.prepare('SELECT data, n, t FROM bk WHERE id = ?1').bind(id).first();
+  if (!x) return json({ error: 'none' }, 404);
+  await env.DB.prepare('UPDATE bk SET got = ?2 WHERE id = ?1').bind(id, Date.now()).run();
+  return json({ data: x.data, n: x.n, t: x.t });
+}
+async function bkDel(req, env) {
+  let b; try { b = JSON.parse(await req.text()); } catch (e) { return json({ error: 'bad' }, 400); }
+  const id = String(b.id || ''); if (!/^[0-9a-f]{64}$/.test(id)) return json({ error: 'bad' }, 400);
+  await bkTable(env); await env.DB.prepare('DELETE FROM bk WHERE id = ?1').bind(id).run();
+  return json({ ok: true });
+}
+async function bkState(env) {                         // 관리 화면: 백업 수·크기만 (내용은 암호화돼 있어 못 읽음)
+  await bkTable(env);
+  return await env.DB.prepare('SELECT COUNT(*) AS c, COALESCE(SUM(sz), 0) AS sz, COALESCE(SUM(n), 0) AS n FROM bk').first();
+}
+
 async function route(req, env, ctx) {
     const url = new URL(req.url), p = url.pathname;
     try {
@@ -569,6 +620,9 @@ async function route(req, env, ctx) {
       if (p === '/rk/join' && req.method === 'POST') return await rkJoin(req, env);
       if (p === '/rk/me' && req.method === 'GET') return await rkMe(url, env);
       if (p === '/rk/off' && req.method === 'POST') return await rkMine(req, env, true);
+      if (p === '/bk' && req.method === 'GET') return await bkGet(url, env);
+      if (p === '/bk' && req.method === 'POST') return await bkPost(req, env);
+      if (p === '/bk/del' && req.method === 'POST') return await bkDel(req, env);
       if (p === '/admin' || p === '/') return new Response(ADMIN_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' } });
       if (p.startsWith('/api/')) {
         const me = await who(req, env);
@@ -592,6 +646,7 @@ async function route(req, env, ctx) {
         if (p === '/api/rk/del' && req.method === 'POST') return await rkDel(env, await req.json());
         if (p === '/api/rvk' && req.method === 'POST') return await rvkAdd(env, await req.json());
         if (p === '/api/push' && req.method === 'GET') return json(await pushState(env));
+        if (p === '/api/bk' && req.method === 'GET') return json(await bkState(env));
         if (p === '/api/push/check' && req.method === 'POST') return json({ sent: await pushCheck(env) });
         if (p === '/api/tg/link' && req.method === 'POST') return await tgLink(env);
         if (p === '/api/tg/test' && req.method === 'POST') return json({ ok: await tgSend(env, '[파노체크] 시험 알림이에요. 잘 왔으면 준비 끝!') });
@@ -619,7 +674,7 @@ export default {
   async fetch(req, env, ctx) {                            // the app's admin screen (jung86.github.io) may read /api/ too, with the password
     const res = await route(req, env, ctx), h = cors(req);
     const pp = new URL(req.url).pathname;
-    if (!h['Access-Control-Allow-Origin'] || !(pp.startsWith('/api/') || pp.startsWith('/push/') || pp === '/rvk' || pp === '/r' || pp === '/r/seen' || pp.startsWith('/rk'))) return res;
+    if (!h['Access-Control-Allow-Origin'] || !(pp.startsWith('/api/') || pp.startsWith('/push/') || pp === '/rvk' || pp === '/r' || pp === '/r/seen' || pp.startsWith('/rk') || pp.startsWith('/bk'))) return res;
     const r = new Response(res.body, res);
     for (const k in h) r.headers.set(k, h[k]);
     return r;
