@@ -1,9 +1,9 @@
 {
  "ver": "3.11",
- "size": 1053264,
- "sha256": "4f5bf5ede45d6ba1269496ab601d1862f106f6e2c3cdbd1990b3def52781c935",
- "sig": "PNnKGvb9qdN_VxpUQ9UMsMUbJgAWcDYeS-cjOi7OuKXk1Dbz3MsSsZ0_swP73ouhUrou43iIFgWWWc4F_ojurw",
+ "size": 1054080,
+ "sha256": "eb578b59f80ac0338abca316e472a79637c83665162bba858b311e136df9390f",
+ "sig": "gBp9usOpb1MTkE1Ur1BsNMTXH_M_Hjztn6ts9x7JKx9zJKg3SLKAIeFdSBUVQMtqMSEmjEG16BZbzykGC2r3xQ",
  "min": "3.2",
  "bin": "fw/PanoCheck-3.11.app.bin",
- "note": "켠 직후에도 배경 진동을 3초 만에 익혀 잘못 측정하지 않음"
+ "note": "켠 직후에도 배경 진동을 3초 만에 익힘, 모터 전압·전류 센서(INA219) 지원"
 }
