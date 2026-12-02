@@ -1,0 +1,28 @@
+diff --git a/../build-3.13/PanoTrio/PanoTrio.ino b/../build-3.14/PanoTrio/PanoTrio.ino
+index 9ec0162..0a13c89 100644
+--- a/../build-3.13/PanoTrio/PanoTrio.ino
++++ b/../build-3.14/PanoTrio/PanoTrio.ino
+@@ -48 +48 @@ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.13";
++static const char* const APP_VER  = "3.14";
+@@ -568 +568,3 @@ static void drawHeader() {
+-  const uint16_t col = (gMode == MODE_VIB) ? TFT_ORANGE : (gMode == MODE_MIC) ? TFT_CYAN : TFT_GREENYELLOW;
++  // 3.14: red header while the range is LOW (fast motors read half); the mode name stays on the left
++  const bool lowWarn = gRange == RANGE_LOW && !winOn();
++  const uint16_t col = lowWarn ? TFT_RED : (gMode == MODE_VIB) ? TFT_ORANGE : (gMode == MODE_MIC) ? TFT_CYAN : TFT_GREENYELLOW;
+@@ -571 +573 @@ static void drawHeader() {
+-  M5.Display.setTextColor(TFT_BLACK, col);
++  M5.Display.setTextColor(lowWarn ? TFT_WHITE : TFT_BLACK, col);
+@@ -574 +576 @@ static void drawHeader() {
+-  M5.Display.drawString(kModeNames[gMode], 4, 1);
++  M5.Display.drawString(lowWarn ? (gMode == MODE_VIB ? "VIB LOW" : gMode == MODE_MIC ? "MIC LOW" : "V+M LOW") : kModeNames[gMode], 4, 1);
+@@ -585 +587 @@ static void drawHeader() {
+-    M5.Display.setTextColor(TFT_BLACK, col);
++    M5.Display.setTextColor(lowWarn ? TFT_WHITE : TFT_BLACK, col);
+@@ -2012 +2014,5 @@ static void handleButtons() {
+-  if (M5.BtnB.wasClicked()) applyRange((PanoRange)((gRange + 1) % 3));
++  if (M5.BtnB.wasClicked()) {
++    applyRange((PanoRange)((gRange + 1) % 3));
++    showBanner(gRange == RANGE_AUTO ? "RANGE AUTO 200-700" : gRange == RANGE_LOW ? "RANGE LOW 40-260 !" : "RANGE WIDE 40-700", gRange == RANGE_LOW ? TFT_RED : 0xFA20, 3000);   // 3.14
++    gRedrawAll = true;
++  }
