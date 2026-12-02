@@ -253,7 +253,7 @@ window.pcModel = 's3';
   // auto = 자동 설치 켜짐(설치 끝나면 꺼짐: 끝난 스틱이 다시 켜져 USB에 다시 잡혀도 또 설치하지 않게), dlWait = S3 설치 모드 기다림
   let auto = true, dlWait = false;
   const ours = d => d && (d.vendorId === 0x303a || d.vendorId === 0x1a86);
-  const load = async () => mod || (mod = await import('./install/phone-flash.js?v=5'));
+  const load = async () => mod || (mod = await import('./install/phone-flash.js?v=6'));
   const run = async (mode, usbDev) => {
     if (busy) return;
     let dev;
@@ -273,7 +273,9 @@ window.pcModel = 's3';
         status: t => { stat.textContent = t; log('· ' + t); },
         progress: f => { fill.style.width = (f * 100).toFixed(1) + '%'; if (f > 0 && f < 1) stat.textContent = '설치 중… ' + Math.round(f * 100) + '% (선을 빼지 마세요)'; },
         log
-      }, { mode, manifest: window.pcModel === 'c3' ? 'manifest-cores3.json' : 'manifest.json' });
+      }, { mode, manifest: window.pcModel === 'c3' ? 'manifest-cores3.json' : 'manifest.json', manifestC3: 'manifest-cores3.json' });
+      // StickS3·CoreS3는 칩이 같아 플래시 크기(8 / 16 MB)로 기종을 알아냄: 고른 기종과 다르면 그 기종으로 바꿔 안내
+      if ((r.board === 'c3' || r.board === 's3') && window.pcModel !== r.board) { log('기종 자동 선택: ' + r.board); const b = document.querySelector('#phoneInstall .mdl button[data-mdl="' + r.board + '"]'); if (b) b.click(); }
       stat.style.color = '#2b8a3e';
       stat.innerHTML = '✅ 설치 끝! (파노체크 ' + r.version + (r.family === 'ESP32' ? ' · M5StickC Plus2' : window.pcModel === 'c3' ? ' · M5Stack CoreS3' : '') + ')<br>' + (r.family === 'ESP32'
         ? '선을 빼고, 화면이 안 켜지면 <b>왼쪽 옆 전원 버튼</b>을 한 번 눌러 켠 뒤, <a href="app.html">앱</a>에서 연결하세요.'
