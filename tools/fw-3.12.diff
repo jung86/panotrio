@@ -1,0 +1,61 @@
+diff --git a/../build-3.11/PanoTrio/PanoTrio.ino b/../build-3.12/PanoTrio/PanoTrio.ino
+index a230ce5..b8c4434 100644
+--- a/../build-3.11/PanoTrio/PanoTrio.ino
++++ b/../build-3.12/PanoTrio/PanoTrio.ino
+@@ -48 +48 @@ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.11";
++static const char* const APP_VER  = "3.12";
+@@ -871 +871,13 @@ static bool measureBoth() {
+-  if (!v.valid) { logLine("NOVIB", v, free, 0); return false; }
++  if (!v.valid) {
++    if (gMode == MODE_MIC && micHit(free)) {             // 3.12: sound mode without vibration: the sound alone
++      clearVib();
++      bsVibHz = free.freq; bsVibRaw = free.freq;
++      snprintf(sM, sizeof(sM), "M %.1f", free.freq);
++      snprintf(sMl, sizeof(sMl), "%.0f dB x%d%s", free.level, free.info, gMicClip ? " CLIP" : "");
++      setBig(true, free.freq, TFT_CYAN);
++      setStatus("MIC OK  (no vib)", TFT_CYAN);
++      logLine("MICONLY", v, free, free.freq);
++      return true;
++    }
++    logLine("NOVIB", v, free, 0); return false;
++  }
+@@ -1010 +1022 @@ static const uint32_t BG_LEARN_MS = 3000;
+-static float    gBgHz = 0, gBgMax = 0;                   // candidate line and its strongest level
++static float    gBgHz = 0, gBgMax = 0, gBgHz0 = 0;      // gBgHz0: where the line started (3.12)                   // candidate line and its strongest level
+@@ -1024,0 +1037,3 @@ static void bgTrack(const pano::Estimate& r, uint32_t now) {
++    if (fabsf(gBgHz - gBgHz0) > 0.03f * gBgHz0) {          // 3.12: drifted away = a motor speeding up, not a fan
++      bgForget("drift"); gBgHz = gBgHz0 = r.freq; gBgMax = r.level; gBgSince = now; gBgSeen = now; return;
++    }
+@@ -1031 +1046 @@ static void bgTrack(const pano::Estimate& r, uint32_t now) {
+-  if (line) { gBgHz = r.freq; gBgMax = r.level; gBgSince = now; gBgSeen = now; }
++  if (line) { gBgHz = gBgHz0 = r.freq; gBgMax = r.level; gBgSince = now; gBgSeen = now; }
+@@ -1036,0 +1052,6 @@ static bool bgMasks(const pano::Estimate& e) {           // a hit that is only t
++// 3.12 (error #58): sound mode used to need the vibration (40 mg) to start and to keep a result, so a motor
++// whose vibration does not reach the stick (holder, rubber mount) never got measured. Now in sound mode a clear
++// sound line (strong, or with harmonics) also starts the countdown, keeps it alive and gives a sound-only result.
++static pano::Estimate micQuick() { return micEstimate(8192); }   // last ~1 s of sound
++static bool micHit(const pano::Estimate& m) { return m.valid && (m.snr >= 2.0f * gMicAmp || m.info >= 3); }
++
+@@ -1048,0 +1070,5 @@ static void stepBoth(uint32_t now) {
++      const float vibMg = e.level;
++      if (!e.valid && gMode == MODE_MIC && micWaitMs(8192) == 0) {   // 3.12: sound mode, no vibration: listen
++        const pano::Estimate sq = micQuick();
++        if (micHit(sq)) e = sq;
++      }
+@@ -1074 +1100 @@ static void stepBoth(uint32_t now) {
+-        snprintf(sVl, sizeof(sVl), "%.1f mg", e.level); strcpy(sMl, "");
++        snprintf(sVl, sizeof(sVl), "%.1f mg", vibMg); strcpy(sMl, "");
+@@ -1093 +1119 @@ static void stepBoth(uint32_t now) {
+-          if (quickVib().valid) bsLost = 0;
++          if (quickVib().valid || (gMode == MODE_MIC && micHit(micQuick()))) bsLost = 0;
+@@ -1107 +1133,5 @@ static void stepBoth(uint32_t now) {
+-      const bool steady = q.valid && (harmonicOf(q.freq, bsVibHz, 0.07f) > 0 || harmonicOf(q.freq, bsVibRaw, 0.07f) > 0);
++      bool steady = q.valid && (harmonicOf(q.freq, bsVibHz, 0.07f) > 0 || harmonicOf(q.freq, bsVibRaw, 0.07f) > 0);
++      if (!steady && gMode == MODE_MIC) {                // 3.12: sound mode: the same sound keeps the result
++        const pano::Estimate sq = micQuick();
++        steady = micHit(sq) && (harmonicOf(sq.freq, bsVibHz, 0.07f) > 0 || harmonicOf(bsVibHz, sq.freq, 0.07f) > 0);
++      }
+@@ -1331 +1361 @@ static void powerService(uint32_t now) {
+-    const bool pause = gSlow && !(gVibSeenMs && now - gVibSeenMs < 3000);
++    const bool pause = gSlow && gMode != MODE_MIC && !(gVibSeenMs && now - gVibSeenMs < 3000);   // 3.12: sound mode keeps listening
