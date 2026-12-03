@@ -1,0 +1,123 @@
+--- ../build-3.14/PanoTrio/PanoTrio.ino	2026-12-02 13:44:48.780055000 +0900
++++ ../build-3.15/PanoTrio/PanoTrio.ino	2026-12-03 11:35:05.641186900 +0900
+@@ -27,6 +27,9 @@
+ #include <atomic>
+ #include <esp_heap_caps.h>
+ #include <esp_timer.h>
++#if !CONFIG_IDF_TARGET_ESP32
++#include <driver/rtc_io.h>
++#endif
+ #include "pano_dsp.h"
+ #include "pano_splash.h"
+ #include "pano_act.h"
+@@ -45,7 +48,7 @@
+ #include "pano_ina.h"                                    // optional INA219 motor voltage/current sensor
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.14";
++static const char* const APP_VER  = "3.15";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -121,6 +124,17 @@
+ // off = forward, on = reverse. Many relay boards switch on a LOW input, so the active level is a setting.
+ static const int RELAY_PIN_A = PANO_P2 ? 32 : 9, RELAY_PIN_B = PANO_P2 ? 33 : 10;   // Grove: S3 G9/G10, Plus2 G32/G33
+ static bool     gRelayHigh = true;                       // true: relay on with HIGH input
++// S3 3.15+: station buttons on G10 (relay IN1 + IN2 jumpered together on G9 only). G10 = input, internal pull-up + ADC:
++// released ~3.3 V, forward/reverse button = straight to GND (~0 V), power button = GND through 47 kOhm (~1.6 V).
++// The stick only reports a press to the app (INFO SBTN=1;BTN=<seq>.<kind>, kind 1 power, 2 forward/reverse);
++// the app does the switching (output off, motor stopped, then 'D'). Plus2 / CoreS3 keep driving both relay pins.
++#if PANO_P2 || defined(ARDUINO_M5STACK_CORES3)
++#define PANO_BTN 0
++#else
++#define PANO_BTN 1
++#endif
++static const int BTN_PIN = 10;
++static uint16_t gBtnSeq = 0; static uint8_t gBtnKind = 0; static int gBtnMv = -1;
+ // standby clock: the phone app sends its local time on every connection
+ static bool     gClk = true, gClk12 = false, gClkBat = false;
+ static uint8_t  gClkBr = 40;
+@@ -1251,17 +1265,17 @@
+   gDir = d ? 1 : 0;
+   const int idle = gRelayHigh ? LOW : HIGH;               // level that keeps a powered relay released
+   if (gDir) {
+-    digitalWrite(RELAY_PIN_A, idle); digitalWrite(RELAY_PIN_B, idle);
+-    pinMode(RELAY_PIN_A, OUTPUT); pinMode(RELAY_PIN_B, OUTPUT);
++    digitalWrite(RELAY_PIN_A, idle); if (!PANO_BTN) digitalWrite(RELAY_PIN_B, idle);
++    pinMode(RELAY_PIN_A, OUTPUT); if (!PANO_BTN) pinMode(RELAY_PIN_B, OUTPUT);
+     M5.Power.setExtOutput(true);
+     delay(30);                                            // board powered and settled before switching
+     const int on = gRelayHigh ? HIGH : LOW;
+-    digitalWrite(RELAY_PIN_A, on); digitalWrite(RELAY_PIN_B, on);
++    digitalWrite(RELAY_PIN_A, on); if (!PANO_BTN) digitalWrite(RELAY_PIN_B, on);
+   } else if (gRelayInit) {
+-    digitalWrite(RELAY_PIN_A, idle); digitalWrite(RELAY_PIN_B, idle);
++    digitalWrite(RELAY_PIN_A, idle); if (!PANO_BTN) digitalWrite(RELAY_PIN_B, idle);
+     delay(20);
+     M5.Power.setExtOutput(false);
+-    pinMode(RELAY_PIN_A, INPUT); pinMode(RELAY_PIN_B, INPUT);
++    pinMode(RELAY_PIN_A, INPUT); if (!PANO_BTN) pinMode(RELAY_PIN_B, INPUT);
+   }
+   gRelayInit = true;
+   if (Serial) Serial.printf("DIR %s\n", gDir ? "reverse" : "forward");
+@@ -1483,12 +1497,14 @@
+ #if PANO_P2
+   snprintf(hw, sizeof(hw), ";HW=P2;RST=%d;BD=%d;BMV=%d", (int)esp_reset_reason(), (int)M5.getBoard(), gBattMv);
+ #endif
++  char btn[32] = "";
++  if (PANO_BTN) snprintf(btn, sizeof(btn), ";SBTN=1;BTN=%u.%u", (unsigned)gBtnSeq, (unsigned)gBtnKind);
+   char win[32];                                          // WIN=1: 'W' supported; WL=lo-hi while a window is set; WX=1 after it cleared itself
+   snprintf(win, sizeof(win), ";WIN=1%s%s%s", winOn() ? ";WL=" : "", winOn() ? rangeName() : "", gWinAuto ? ";WX=1" : "");
+-  char s[360];
+-  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
++  char s[400];
++  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
+                         gBright, VIB_MIN_MG, (unsigned long)(gWaitMs / 100), gHotHz, gDimS, gOffMin, (int)gSave, (int)gSbOff, gBatt, (int)usb, (int)(gLockKey != 0), (int)gUnlocked, gRvkLv, (int)gDir, (int)gRelayHigh, (int)gClk, (int)gClk12, (int)gClkBat, gClkBr, gMicAmp * 10.0f, (int)ina::present(),
+-                        gBname[0] ? ";BNM=" : "", gBname, win, hw);
++                        gBname[0] ? ";BNM=" : "", gBname, btn, win, hw);
+   if (len >= (int)sizeof(s) && Serial) Serial.printf("INFO cut (%d)\n", len);
+   if (gInfoPrint && Serial) { gInfoPrint = false; Serial.printf("INFO %s (%u bytes)\n", s, (unsigned)strlen(s)); }
+   bleInfo->setValue((uint8_t*)s, strlen(s));
+@@ -1973,6 +1989,34 @@
+   M5.Display.endWrite();
+ }
+ 
++// Station buttons on G10 (S3): sampled every 10 ms, a level counts after 5 equal samples (50 ms);
++// one event per press, the next one only after the pin was released again.
++static int stationBtnLevel(int mv) { return mv < 500 ? 2 : mv < 2700 ? 1 : 0; }   // 2 forward/reverse, 1 power, 0 released
++static void stationBtnPoll(uint32_t now) {
++#if PANO_BTN
++  static uint32_t at = 0; static bool init = false; static int last = -1, cnt = 0, stable = -1; static bool armed = false;   // armed after a released level (a pin already low at start is no press)
++  if (now - at < 10) return; at = now;
++  if (!init) {                                            // ADC first (it turns the pad's pulls off), then the pull-up back on
++    init = true; pinMode(BTN_PIN, INPUT_PULLUP); analogSetPinAttenuation(BTN_PIN, ADC_11db); analogReadMilliVolts(BTN_PIN);
++    rtc_gpio_pulldown_dis((gpio_num_t)BTN_PIN); rtc_gpio_pullup_en((gpio_num_t)BTN_PIN);
++    return;
++  }
++  const int mv = analogReadMilliVolts(BTN_PIN); gBtnMv = mv;
++  const int lv = stationBtnLevel(mv);
++  if (lv == last) { if (cnt < 100) cnt++; } else { last = lv; cnt = 1; }
++  if (cnt < 5 || lv == stable) return;
++  stable = lv;
++  if (lv == 0) { armed = true; return; }
++  if (!armed) return;
++  armed = false;
++  gBtnSeq++; gBtnKind = (uint8_t)lv;
++  markActive(); if (gDimmed) { gDimmed = false; M5.Display.setBrightness(gBright); }
++  if (!bleConn) showBanner("CONNECT APP", 0xC800, 1500);
++  else showBanner(lv == 1 ? "POWER" : "FWD / REV", TFT_BLUE, 1000);
++  if (Serial) Serial.printf("BTN %u.%u (%d mV)\n", (unsigned)gBtnSeq, (unsigned)gBtnKind, mv);
++  bleUpdateInfo(true);
++#endif
++}
+ static void handleButtons() {
+   static bool offArmed = true, swallow = false;
+   static uint32_t bothSince = 0; static bool bothDone = false;
+@@ -2153,6 +2197,7 @@
+     return;
+   }
+   handleButtons();
++  stationBtnPoll(now);
+   ina::step(now);                                          // motor voltage/current sensor (if one is plugged in)
+   { static bool inaWas = false; if (ina::present() != inaWas) { inaWas = ina::present(); bleUpdateInfo(true); } }
+   bleService(now);
