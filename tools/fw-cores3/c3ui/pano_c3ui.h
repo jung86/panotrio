@@ -451,6 +451,17 @@ static void drawPsu() {
   if (dr) snprintf(t, sizeof(t), "%s%s", s.model[0] ? s.model : "DPS-150", s.cc ? " · 전류 제한 중" : "");
   else strcpy(t, rmt::dps::pcSeen ? "PC에 꽂혀 있어요 · 전원공급기를 USB-C에" : "USB-C에 전원공급기를 꽂아 주세요");
   text(t, 18, 32, fL, dr ? MUTE : WARN);
+  if (!dr) {                                              // why it is not there yet (USB state)
+    const uint8_t sg = rmt::dps::stage; const float vb = M5.Power.getVBUSVoltage() / 1000.0f;
+    if (rmt::dps::pcSeen) snprintf(t, sizeof(t), "USB: PC 모드 (PC 선을 빼면 3초 뒤 바뀜)");
+    else if (!rmt::dps::host) snprintf(t, sizeof(t), "USB: 아직 안 켜짐 · 입력 %.1f V", vb);
+    else if (sg == 0) snprintf(t, sizeof(t), "USB: 켜짐 · 장치 없음 · 선 확인");
+    else if (sg == 1) snprintf(t, sizeof(t), "USB: 장치 보임 · 여는 중");
+    else if (sg == 2) snprintf(t, sizeof(t), "USB: %04X:%04X 직렬 장치 아님", rmt::dps::vid, rmt::dps::pid);
+    else if (sg == 3) snprintf(t, sizeof(t), "USB: %04X:%04X 열기 실패", rmt::dps::vid, rmt::dps::pid);
+    else snprintf(t, sizeof(t), "USB: %04X:%04X 열림 · 응답 기다리는 중", rmt::dps::vid, rmt::dps::pid);
+    text(t, 18, 98, fL, MUTE, middle_left);
+  }
   for (int k = 0; k < 3; ++k) {
     const int x = 18 + k * 100;
     if (k == 0) snprintf(t, sizeof(t), dr ? "%.2f" : "-", s.v); else if (k == 1) snprintf(t, sizeof(t), dr ? "%.2f" : "-", s.i); else snprintf(t, sizeof(t), dr ? "%.1f" : "-", s.v * s.i);
