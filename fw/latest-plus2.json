@@ -1,9 +1,9 @@
 {
- "ver": "3.15",
- "size": 1535648,
- "sha256": "d7030f5876d1a131c809f149ee7031b4acf40445108c1cd7279ac746c8f9d8c1",
- "sig": "BZEzIdpe5yOhhb1urNoshvGENtp2aJykZgve6bj5AVXp1nVWcfgby0ilOXCz_IgqJQFEjHpq4r1P1e-jYXFhFQ",
+ "ver": "3.16",
+ "size": 1536336,
+ "sha256": "096b8036a315206f5284fd16ea16330bbe8eee52018fba5370bbc59bbd0ba0f5",
+ "sig": "W557x9VylQKUiOi-Dg2-KZmRKddZek_pylXgDEecF3-zIwqp13ZhdWkoUIRWcXVsP_UeIX5KfiCPgDiDcyGotg",
  "min": "3.13",
- "bin": "fw/PanoCheck-P2-3.15.app.bin",
- "note": "스틱 버튼 준비 (이 기종은 버튼 없음, 릴레이 그대로)"
+ "bin": "fw/PanoCheck-P2-3.16.app.bin",
+ "note": "버튼 2개(G33 흰선: 전원·정역) 지원. 릴레이는 G32(노란선) 하나로 IN1·IN2를 같이 연결"
 }

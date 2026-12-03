@@ -1,9 +1,9 @@
 {
- "ver": "3.15",
+ "ver": "3.16",
  "size": 1057984,
- "sha256": "ca97432389830d4bca06f6cb4f84f565e873ee0536c63d4bd183ba38ecd78177",
- "sig": "4x-W7qCKDc-68dkWMnfsuAJdB7weBWhflZvw7u2mEOkrjHell7qlGf3PtnovAiZCVsDpL_ZeKKpH2i7zibQ0sA",
+ "sha256": "813bdbbbf978663a670998f703a5c4322539555eaddca0dc49a52ed9172d45f2",
+ "sig": "WSesFn1zPd_zOShyJQuYP8tvR7FkL03xsGGbVgj-_JlWaSdx8Fl_EqL0KPydbb_Q-zPIuBswB4Onb4cotvhDYQ",
  "min": "3.13",
- "bin": "fw/PanoCheck-3.15.app.bin",
- "note": "스틱 버튼 2개(G10: 전원·정역) 지원. 릴레이는 G9 하나로 IN1·IN2를 같이 연결"
+ "bin": "fw/PanoCheck-3.16.app.bin",
+ "note": "스틱 버튼 2개(전원·정역) · Plus2·CoreS3도 지원"
 }

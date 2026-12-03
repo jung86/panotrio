@@ -1,0 +1,93 @@
+--- ../build-3.15/PanoTrio/PanoTrio.ino	2026-12-03 11:35:05.641186900 +0900
++++ ../build-3.16/PanoTrio/PanoTrio.ino	2026-12-03 12:50:41.420767000 +0900
+@@ -27,9 +27,7 @@
+ #include <atomic>
+ #include <esp_heap_caps.h>
+ #include <esp_timer.h>
+-#if !CONFIG_IDF_TARGET_ESP32
+ #include <driver/rtc_io.h>
+-#endif
+ #include "pano_dsp.h"
+ #include "pano_splash.h"
+ #include "pano_act.h"
+@@ -48,7 +46,7 @@
+ #include "pano_ina.h"                                    // optional INA219 motor voltage/current sensor
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.15";
++static const char* const APP_VER  = "3.16";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -124,16 +122,21 @@
+ // off = forward, on = reverse. Many relay boards switch on a LOW input, so the active level is a setting.
+ static const int RELAY_PIN_A = PANO_P2 ? 32 : 9, RELAY_PIN_B = PANO_P2 ? 33 : 10;   // Grove: S3 G9/G10, Plus2 G32/G33
+ static bool     gRelayHigh = true;                       // true: relay on with HIGH input
+-// S3 3.15+: station buttons on G10 (relay IN1 + IN2 jumpered together on G9 only). G10 = input, internal pull-up + ADC:
+-// released ~3.3 V, forward/reverse button = straight to GND (~0 V), power button = GND through 47 kOhm (~1.6 V).
+-// The stick only reports a press to the app (INFO SBTN=1;BTN=<seq>.<kind>, kind 1 power, 2 forward/reverse);
+-// the app does the switching (output off, motor stopped, then 'D'). Plus2 / CoreS3 keep driving both relay pins.
+-#if PANO_P2 || defined(ARDUINO_M5STACK_CORES3)
+-#define PANO_BTN 0
++// Station buttons (3.15 S3, 3.16 Plus2 + CoreS3). The stick only reports a press to the app (INFO SBTN=1;BTN=<seq>.<kind>,
++// kind 1 power, 2 forward/reverse); the app does the switching (output off, motor stopped, then 'D').
++// PANO_BTN 1 (S3 G10, Plus2 G33 = the white Grove wire): one pin, internal pull-up + ADC: released ~3.3 V,
++//   forward/reverse button = straight to GND (~0 V), power button = GND through 47 kOhm (~1.6 V).
++//   The relay then uses the yellow Grove wire only (S3 G9, Plus2 G32) with IN1 + IN2 jumpered together.
++// PANO_BTN 2 (CoreS3): Port B (black) one button per pin, to GND, no resistor: G9 (yellow) forward/reverse,
++//   G8 (white) power. The relay stays on Port A G2 + G1 as before.
++#if defined(ARDUINO_M5STACK_CORES3)
++#define PANO_BTN 2
+ #else
+ #define PANO_BTN 1
+ #endif
+-static const int BTN_PIN = 10;
++static const bool BTN_ONE_RELAY = (PANO_BTN == 1);       // relay driven from RELAY_PIN_A only
++static const int BTN_PIN = PANO_P2 ? 33 : 10;            // PANO_BTN 1
++static const int BTN_DIR_PIN = 9, BTN_PWR_PIN = 8;       // PANO_BTN 2 (CoreS3 Port B)
+ static uint16_t gBtnSeq = 0; static uint8_t gBtnKind = 0; static int gBtnMv = -1;
+ // standby clock: the phone app sends its local time on every connection
+ static bool     gClk = true, gClk12 = false, gClkBat = false;
+@@ -1265,17 +1268,17 @@
+   gDir = d ? 1 : 0;
+   const int idle = gRelayHigh ? LOW : HIGH;               // level that keeps a powered relay released
+   if (gDir) {
+-    digitalWrite(RELAY_PIN_A, idle); if (!PANO_BTN) digitalWrite(RELAY_PIN_B, idle);
+-    pinMode(RELAY_PIN_A, OUTPUT); if (!PANO_BTN) pinMode(RELAY_PIN_B, OUTPUT);
++    digitalWrite(RELAY_PIN_A, idle); if (!BTN_ONE_RELAY) digitalWrite(RELAY_PIN_B, idle);
++    pinMode(RELAY_PIN_A, OUTPUT); if (!BTN_ONE_RELAY) pinMode(RELAY_PIN_B, OUTPUT);
+     M5.Power.setExtOutput(true);
+     delay(30);                                            // board powered and settled before switching
+     const int on = gRelayHigh ? HIGH : LOW;
+-    digitalWrite(RELAY_PIN_A, on); if (!PANO_BTN) digitalWrite(RELAY_PIN_B, on);
++    digitalWrite(RELAY_PIN_A, on); if (!BTN_ONE_RELAY) digitalWrite(RELAY_PIN_B, on);
+   } else if (gRelayInit) {
+-    digitalWrite(RELAY_PIN_A, idle); if (!PANO_BTN) digitalWrite(RELAY_PIN_B, idle);
++    digitalWrite(RELAY_PIN_A, idle); if (!BTN_ONE_RELAY) digitalWrite(RELAY_PIN_B, idle);
+     delay(20);
+     M5.Power.setExtOutput(false);
+-    pinMode(RELAY_PIN_A, INPUT); if (!PANO_BTN) pinMode(RELAY_PIN_B, INPUT);
++    pinMode(RELAY_PIN_A, INPUT); if (!BTN_ONE_RELAY) pinMode(RELAY_PIN_B, INPUT);
+   }
+   gRelayInit = true;
+   if (Serial) Serial.printf("DIR %s\n", gDir ? "reverse" : "forward");
+@@ -1996,6 +1999,11 @@
+ #if PANO_BTN
+   static uint32_t at = 0; static bool init = false; static int last = -1, cnt = 0, stable = -1; static bool armed = false;   // armed after a released level (a pin already low at start is no press)
+   if (now - at < 10) return; at = now;
++#if PANO_BTN == 2
++  if (!init) { init = true; pinMode(BTN_DIR_PIN, INPUT_PULLUP); pinMode(BTN_PWR_PIN, INPUT_PULLUP); return; }
++  const int mv = -1;
++  const int lv = digitalRead(BTN_DIR_PIN) == LOW ? 2 : digitalRead(BTN_PWR_PIN) == LOW ? 1 : 0;
++#else
+   if (!init) {                                            // ADC first (it turns the pad's pulls off), then the pull-up back on
+     init = true; pinMode(BTN_PIN, INPUT_PULLUP); analogSetPinAttenuation(BTN_PIN, ADC_11db); analogReadMilliVolts(BTN_PIN);
+     rtc_gpio_pulldown_dis((gpio_num_t)BTN_PIN); rtc_gpio_pullup_en((gpio_num_t)BTN_PIN);
+@@ -2003,6 +2011,7 @@
+   }
+   const int mv = analogReadMilliVolts(BTN_PIN); gBtnMv = mv;
+   const int lv = stationBtnLevel(mv);
++#endif
+   if (lv == last) { if (cnt < 100) cnt++; } else { last = lv; cnt = 1; }
+   if (cnt < 5 || lv == stable) return;
+   stable = lv;
