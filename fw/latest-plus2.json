@@ -1,9 +1,9 @@
 {
- "ver": "3.16",
+ "ver": "3.17",
  "size": 1536336,
- "sha256": "096b8036a315206f5284fd16ea16330bbe8eee52018fba5370bbc59bbd0ba0f5",
- "sig": "W557x9VylQKUiOi-Dg2-KZmRKddZek_pylXgDEecF3-zIwqp13ZhdWkoUIRWcXVsP_UeIX5KfiCPgDiDcyGotg",
+ "sha256": "55eabda32900d8ab2bcf4404ead2223056d92570c38b9d91a5d013fd64d4056d",
+ "sig": "77s3Atjig7TsLlUC6ctGCaOVMs9f7eoldcvTjP7Vj8m3OfJ3q86zcytjykEeewJWw-OKpnCPdq3m-GI4wJ98VQ",
  "min": "3.13",
- "bin": "fw/PanoCheck-P2-3.16.app.bin",
- "note": "버튼 2개(G33 흰선: 전원·정역) 지원. 릴레이는 G32(노란선) 하나로 IN1·IN2를 같이 연결"
+ "bin": "fw/PanoCheck-P2-3.17.app.bin",
+ "note": "소리 모드에서 700 Hz 모터가 절반(350)으로 나오던 것 고침 (AUTO·WIDE 범위 800 Hz까지)"
 }

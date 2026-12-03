@@ -1,9 +1,9 @@
 {
- "ver": "3.16",
+ "ver": "3.17",
  "size": 1057984,
- "sha256": "813bdbbbf978663a670998f703a5c4322539555eaddca0dc49a52ed9172d45f2",
- "sig": "WSesFn1zPd_zOShyJQuYP8tvR7FkL03xsGGbVgj-_JlWaSdx8Fl_EqL0KPydbb_Q-zPIuBswB4Onb4cotvhDYQ",
+ "sha256": "2ebd5a1d0251e1e7a5b5067f64ee47dc25ec027a75c186a02dcdf721f27b0ba8",
+ "sig": "yWqsvDEJc3r-Z7IOSAlnaAiB1LjrUzNUHamiCRum_7tkgRxiN1KcIaU39xBna0D62dIGYF80dpvH_QQFxdoZJw",
  "min": "3.13",
- "bin": "fw/PanoCheck-3.16.app.bin",
- "note": "스틱 버튼 2개(전원·정역) · Plus2·CoreS3도 지원"
+ "bin": "fw/PanoCheck-3.17.app.bin",
+ "note": "소리 모드에서 700 Hz 모터가 절반(350)으로 나오던 것 고침 (AUTO·WIDE 범위 800 Hz까지)"
 }

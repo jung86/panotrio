@@ -1,9 +1,9 @@
 {
- "ver": "3.16",
+ "ver": "3.17",
  "size": 1026272,
- "sha256": "14d50503d02b1feed46b1c280adc22c6d8edf1217e82da985db00ada07ea17e7",
- "sig": "hsprbj7Lv3WbQLFsIdRfppsRCz3_pECRP3yvmJqhud2be8oF66V9GkYJZlX4TVUDEfJzq3kr1Wx3mtHOietpRA",
+ "sha256": "1abc71cbfff01d15a7878a87eede972dac767df3c6d1cc5332ed47b33d73ceaf",
+ "sig": "KvmgJmvXMh8MaEwoP-PoYYpoBzOFb4BdTZ5ENDeMJC8WCNr0j_h7RWUwxzHyxSCqJo7ef3hsn09aBnlTQTbmvA",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.16.app.bin",
- "note": "버튼 2개(Port B: G9 정역, G8 전원) 지원. 릴레이(Port A) 그대로"
+ "bin": "fw/PanoCheck-C3-3.17.app.bin",
+ "note": "소리 모드에서 700 Hz 모터가 절반(350)으로 나오던 것 고침 (AUTO·WIDE 범위 800 Hz까지)"
 }
