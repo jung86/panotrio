@@ -1,0 +1,54 @@
+--- /tmp/pano_remote.h.preTun	2026-12-03 08:28:16.578854186 +0000
++++ pano_remote.h	2026-12-03 08:28:16.596344593 +0000
+@@ -122,7 +122,16 @@
+   st.t = millis(); lastData = st.t;
+   portEXIT_CRITICAL(&mux);
+ }
++// bytes from the supply also go to the phone app while it uses the supply through Bluetooth (rmt::dpsIn), 15 s after its last write
++static uint8_t tun[2048]; static std::atomic<uint16_t> tunH{ 0 }, tunT{ 0 }; static std::atomic<uint32_t> tunAt{ 0 };
++static void tunPut(const uint8_t* b, size_t n) {
++  const uint32_t at = tunAt; if (!at || millis() - at > 15000) return;
++  uint16_t h = tunH; const uint16_t t = tunT;
++  for (size_t i = 0; i < n; ++i) { const uint16_t nx = (uint16_t)((h + 1) & 2047); if (nx == t) break; tun[h] = b[i]; h = nx; }
++  tunH = h;
++}
+ static void onBytes(const uint8_t* b, size_t n) {
++  tunPut(b, n);
+   if (rxN + n > sizeof(rx)) rxN = 0;
+   memcpy(rx + rxN, b, n); rxN += n;
+   size_t i = 0;
+@@ -144,6 +153,7 @@
+   f[5 + n] = (uint8_t)(s & 255);
+   xQueueSend(q, f, pdMS_TO_TICKS(200));
+ }
++static void sendRaw(const uint8_t* d, size_t n) { if (!q || !isOpen || n > 31) return; uint8_t f[32]; f[0] = (uint8_t)n; memcpy(f + 1, d, n); xQueueSend(q, f, pdMS_TO_TICKS(50)); }
+ static void setF(uint8_t reg, float v) { uint8_t b[4]; memcpy(b, &v, 4); send(0xB1, reg, b, 4); }
+ static void setB(uint8_t reg, uint8_t v) { send(0xB1, reg, &v, 1); }
+ static void ask(uint8_t reg) { uint8_t z = 0; send(0xA1, reg, &z, 1); }
+@@ -537,6 +547,14 @@
+   scanN = k; scanSt = n < 0 ? 3 : 2; infoDirty = true;
+   if (Serial) Serial.printf("RM scan: %d found, %u kept\n", (int)n, (unsigned)k);
+ }
++static void dpsIn(const uint8_t* p, size_t n) {          // from the phone app (Bluetooth task): one DPS-150 frame
++  if (!gActivated || !gUnlocked || n < 5 || n > 31 || p[0] != 0xF1) return;
++  dps::tunAt = millis() | 1;
++  const uint8_t cmd = p[1];
++  if (cmd == 0xC1 || cmd == 0xB0) return;                 // session start / end, baud: the CoreS3 keeps its own session
++  if (running && cmd != 0xA1) return;                     // a break-in runs on the CoreS3: the app may only read
++  dps::sendRaw(p, n);
++}
+ static void onZ(uint8_t v) {                              // from the main loop (unlocked, activated)
+   if (v == 255) { if (scanSt != 1) { pageSel = -1; reqScan = true; scanSt = 1; } }
+   else if (v == 254) pageSel = -1;
+@@ -623,6 +641,11 @@
+       if (!extBus) showBanner("NO 5V IN: BATTERY", 0xFA20, 4000);
+     }
+   }
++  { uint16_t t = dps::tunT; const uint16_t h = dps::tunH;   // supply bytes to the phone app
++    if (t != h) { uint8_t b[180]; const uint16_t mtu = bleMtu(); const size_t mx = mtu > 23 ? (mtu - 3 < 180 ? mtu - 3 : 180) : 20; size_t k = 0;
++      while (t != h && k < mx) { b[k++] = dps::tun[t]; t = (uint16_t)((t + 1) & 2047); }
++      dps::tunT = t; dpsNotify(b, k); } }
++  { static bool was = false; const bool r = dps::ready(); if (r != was) { was = r; bleUpdateInfo(true); } }
+   { static bool was = false; const bool o = dps::isOpen; if (o != was) { was = o; showBanner(o ? "DPS CONNECTED" : "DPS DISCONNECTED", o ? TFT_BLUE : 0xC800, 2500); if (!o && running) stopRun("전원공급기 USB가 빠졌어요"); } }
+   { static uint8_t was = 0; const uint8_t s = netState; if (s != was) { was = s;
+       if (s == 3) showBanner("REMOTE ONLINE", TFT_BLUE, 2000); else if (s == 4) showBanner("REMOTE: ID TAKEN", 0xC800, 4000); bleUpdateInfo(true); } }
