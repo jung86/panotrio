@@ -161,7 +161,7 @@
      static bool lastConn = false;
      if (bleConn != lastConn) {
 --- /dev/null	2026-12-02 23:15:05.654343006 +0000
-+++ b/pano_remote.h	2026-12-03 05:47:45.374043162 +0000
++++ b/pano_remote.h	2026-12-03 05:58:51.536857312 +0000
 @@ -0,0 +1,583 @@
 +// pano_remote.h - CoreS3 only (3.18): remote break-in (원격 길들이기).
 +//
@@ -423,7 +423,7 @@
 +  if (host) return true;
 +  if (!q) q = xQueueCreate(24, 32);
 +  if (!extBus) M5.Power.setExtOutput(true);               // battery only: the boost feeds the relay board too
-+  if (!M5.Power.setUsbOutput(true)) { if (Serial) Serial.printf("USB 5V out failed\n"); }
++  M5.Power.setUsbOutput(true);                            // (M5Unified 0.2.x: returns nothing)
 +  usb_host_config_t hc = {}; hc.skip_phy_setup = false; hc.intr_flags = ESP_INTR_FLAG_LEVEL1;
 +  if (usb_host_install(&hc) != ESP_OK) { if (Serial) Serial.printf("USB host failed\n"); return false; }
 +  xTaskCreatePinnedToCore(libTask, "usbl", 3072, nullptr, 4, nullptr, 0);
