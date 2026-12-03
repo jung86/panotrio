@@ -1,0 +1,49 @@
+--- build-3.18/PanoTrio/PanoTrio.ino	2026-12-03 17:30:44.700133500 +0900
++++ build-chime/PanoTrio/PanoTrio.ino	2026-12-04 08:02:11.497502300 +0900
+@@ -44,6 +44,7 @@
+ #endif
+ 
+ #include "pano_ina.h"                                    // optional INA219 motor voltage/current sensor
++#include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+ static const char* const APP_VER  = "3.18";
+@@ -1977,6 +1978,10 @@
+         const int lv = numAtoi(line + 4); const char* sp = strchr(line + 4, ' '); uint8_t b[64];
+         if (sp && b64urlDecode(sp + 1, b, sizeof(b)) == 64) tryRevoke(b, lv); else if (Serial) Serial.printf("REMOVAL ignored\n");
+       }
++      else if (strncmp(line, "CHIME", 5) == 0) {            // CHIME 0 / CHIME 1: start-up sound off / on (saved)
++        if (line[5] == ' ') prefs.putUChar("chime", numAtoi(line + 6) ? 1 : 0);
++        if (Serial) Serial.printf("CHIME %d\n", (int)chime::enabled(prefs));
++      }
+       else if (strncmp(line, "MODE ", 5) == 0) { const int md = numAtoi(line + 5); if (md >= 0 && md < 3) { applyMode((PanoMode)md); if (Serial) Serial.printf("MODE %s\n", kModeNames[gMode]); } }
+       else if (strncmp(line, "RANGE ", 6) == 0) { const int rg = numAtoi(line + 6); if (rg >= 0 && rg < 3) { applyRange((PanoRange)rg); if (Serial) Serial.printf("RANGE %s\n", kRanges[gRange].name); } }
+       else if (strcmp(line, "INFO") == 0) {                 // INFO: the Bluetooth INFO text
+@@ -2168,7 +2173,7 @@
+   cfg.serial_baudrate = 115200;
+   cfg.internal_imu = true;
+   cfg.internal_mic = true;
+-  cfg.internal_spk = false;        // speaker and microphone share the codec
++  cfg.internal_spk = !PANO_P2;     // S3/CoreS3 only, for the start-up sound (pano_chime.h); switched off again before the microphone starts (they share the codec)
+   cfg.output_power = false;
+   M5.begin(cfg);
+ #if PANO_P2
+@@ -2196,6 +2201,10 @@
+   M5.Display.setTextPadding(0);
+   char ver[16]; snprintf(ver, sizeof(ver), "v%s", APP_VER);
+   M5.Display.drawString(ver, 187, 128);
++#if defined(ARDUINO_M5STACK_CORES3)
++  scrFlush(true);                                          // CoreS3: picture on screen while the sound plays
++#endif
++  chime::start(prefs);                                     // start-up sound, plays in the background
+ 
+   M5.BtnB.setHoldThresh(1000);
+   bigCanvasSetup();
+@@ -2215,6 +2224,7 @@
+   const bool imuOk = imuSetup();
+   if (imuOk) xTaskCreatePinnedToCore(imuTask, "imu", 4096, nullptr, 3, nullptr, 0);
+ 
++  chime::wait();                                           // the sound ends before the microphone takes the codec
+   M5.Speaker.end();
+   micOk = micSetup();
+   if (micOk) xTaskCreatePinnedToCore(micTask, "mic", 4096, nullptr, 2, nullptr, 1);

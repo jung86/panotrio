@@ -1,9 +1,9 @@
 {
- "ver": "3.17",
- "size": 1057984,
- "sha256": "2ebd5a1d0251e1e7a5b5067f64ee47dc25ec027a75c186a02dcdf721f27b0ba8",
- "sig": "yWqsvDEJc3r-Z7IOSAlnaAiB1LjrUzNUHamiCRum_7tkgRxiN1KcIaU39xBna0D62dIGYF80dpvH_QQFxdoZJw",
+ "ver": "3.18",
+ "size": 1130160,
+ "sha256": "e0e88452052b6e84c44efc8a6c7e5f1abe87b2fef4770e7776170c2f590c0e75",
+ "sig": "gDXNwQzJXgtn7KcuOBjNgrD0ehbrljq53IVues2hutsS_s0BySLYScFf6mEcjpE-0RDmIoMyb7b7hGaHtxJ6iw",
  "min": "3.13",
- "bin": "fw/PanoCheck-3.17.app.bin",
- "note": "소리 모드에서 700 Hz 모터가 절반(350)으로 나오던 것 고침 (AUTO·WIDE 범위 800 Hz까지)"
+ "bin": "fw/PanoCheck-3.18.app.bin",
+ "note": "펌웨어 시작음(블로우밸브 소리, S3·CoreS3) 추가 · CoreS3 새 화면·원격 길들이기"
 }

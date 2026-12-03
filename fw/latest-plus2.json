@@ -1,9 +1,9 @@
 {
- "ver": "3.17",
- "size": 1536336,
- "sha256": "55eabda32900d8ab2bcf4404ead2223056d92570c38b9d91a5d013fd64d4056d",
- "sig": "77s3Atjig7TsLlUC6ctGCaOVMs9f7eoldcvTjP7Vj8m3OfJ3q86zcytjykEeewJWw-OKpnCPdq3m-GI4wJ98VQ",
+ "ver": "3.18",
+ "size": 1536224,
+ "sha256": "a366b7636f7c68eca44c52f87e23162b7b49d050fe2dcbdaa90ed68d71d697ba",
+ "sig": "GgzF4seOXkyLFSr5xxyIayA-xwLqumfzAPVWVQZ10wwVv2gnMhhErMBqX7nPJg2pLNpcS2vDpcx4UUkPElrbog",
  "min": "3.13",
- "bin": "fw/PanoCheck-P2-3.17.app.bin",
- "note": "소리 모드에서 700 Hz 모터가 절반(350)으로 나오던 것 고침 (AUTO·WIDE 범위 800 Hz까지)"
+ "bin": "fw/PanoCheck-P2-3.18.app.bin",
+ "note": "3.18 공통 내부 정리 (Plus2는 시작음 없음)"
 }
