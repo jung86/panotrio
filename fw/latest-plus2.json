@@ -1,9 +1,9 @@
 {
- "ver": "3.14",
- "size": 1535616,
- "sha256": "f4ec29dbad0d51e90636c9b32ab125cb75b5886b938fc1e21ae2c5db0e0b62e8",
- "sig": "2bg3dyDy00iqeS3dM3yVhKWd2xuMu09gIOdaWbnT_n9aRWtMJUI-8l05P2aDhHmyhFIsF_4bIs11o-z29DAMyw",
+ "ver": "3.15",
+ "size": 1535648,
+ "sha256": "d7030f5876d1a131c809f149ee7031b4acf40445108c1cd7279ac746c8f9d8c1",
+ "sig": "BZEzIdpe5yOhhb1urNoshvGENtp2aJykZgve6bj5AVXp1nVWcfgby0ilOXCz_IgqJQFEjHpq4r1P1e-jYXFhFQ",
  "min": "3.13",
- "bin": "fw/PanoCheck-P2-3.14.app.bin",
- "note": "측정 범위가 LOW면 화면 머리줄이 빨강, 버튼으로 범위를 바꾸면 크게 알림"
+ "bin": "fw/PanoCheck-P2-3.15.app.bin",
+ "note": "스틱 버튼 준비 (이 기종은 버튼 없음, 릴레이 그대로)"
 }
