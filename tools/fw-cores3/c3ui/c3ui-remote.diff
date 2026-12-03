@@ -1,5 +1,5 @@
 --- /tmp/pano_remote.h.preC3ui	2026-12-03 07:18:56.074722027 +0000
-+++ pano_remote.h	2026-12-03 07:19:01.636512862 +0000
++++ pano_remote.h	2026-12-03 07:51:14.035886112 +0000
 @@ -591,11 +591,12 @@
  
  // ------------------------------------------------------------------ hooks from the main program
@@ -7,23 +7,27 @@
 +static std::atomic<bool> wantHost{ false };               // the CoreS3 screen asked for the DPS (전원공급기 / 길들이기 opened)
  static void setup() {
    load(); presetLoad();
-   xTaskCreatePinnedToCore(netTask, "rnet", 10240, nullptr, 1, nullptr, 0);
+-  xTaskCreatePinnedToCore(netTask, "rnet", 10240, nullptr, 1, nullptr, 0);
++  xTaskCreatePinnedToCore(netTask, "rnet", 10240, nullptr, 0, nullptr, 0);   // priority 0 like IDLE0: TLS handshakes took seconds and starved IDLE0 (task watchdog restarts every ~30 s)
  }
 -static bool active() { return enabled() && (dps::host || running); }   // keep the CoreS3 awake (no auto off, no slow CPU)
 +static bool active() { return dps::host || running; }   // keep the CoreS3 awake (no auto off, no slow CPU)
  static void loop(uint32_t now) {
    if (yPending.exchange(false)) applyY();
    if (infoDirty.exchange(false)) bleUpdateInfo(true);
-@@ -605,7 +606,7 @@
+@@ -605,7 +606,10 @@
    const int rg = reqRange.exchange(-1); if (rg >= 0 && rg < 3) applyRange((PanoRange)rg);
    if (reqWinClear.exchange(false) && winOn()) clearWindow("remote");
    // USB-C: decide once, 3 s after start (a computer on USB-C shows up as connected USB-Serial-JTAG)
 -  if (enabled() && !dps::host && usbPlan == 0 && now > 3000) {
++  // the computer was taken off USB-C (DPS plugged in instead): decide again after 3 s without it
++  { static uint32_t goneAt = 0;
++    if (usbPlan == 2 && !dps::host) { if (HWCDC::isPlugged()) goneAt = 0; else if (!goneAt) goneAt = now; else if (now - goneAt > 3000) { goneAt = 0; usbPlan = 0; dps::pcSeen = false; if (Serial) Serial.printf("RM: computer gone from USB-C\n"); } } }
 +  if (!dps::host && usbPlan == 0 && now > 3000 && (enabled() || wantHost || M5.Power.getVBUSVoltage() > 4300)) {
      if (HWCDC::isPlugged()) { usbPlan = 2; dps::pcSeen = true; showBanner("USB PC: DPS OFF", 0xFA20, 3000); if (Serial) Serial.printf("RM: computer on USB-C, no DPS host\n"); }
      else {
        usbPlan = 1;
-@@ -620,14 +621,8 @@
+@@ -620,14 +624,8 @@
        if (s == 3) showBanner("REMOTE ONLINE", TFT_BLUE, 2000); else if (s == 4) showBanner("REMOTE: ID TAKEN", 0xC800, 4000); bleUpdateInfo(true); } }
  }
  
@@ -39,7 +43,7 @@
  static void preSummary(const char* p, char* o, size_t n) {   // "2구간 · 최대 3.0V · 목표 360Hz" from a program string
    static Prog q;
    if (!parseInto(p, q)) { snprintf(o, n, "-"); return; }
-@@ -635,146 +630,6 @@
+@@ -635,146 +633,6 @@
    if (q.tgtOn) snprintf(o, n, "%d구간 %.1fV · %u분 · 목표 %.0fHz", q.ns, vmax, (unsigned)((sec + 59) / 60), q.target);
    else snprintf(o, n, "%d구간 %.1fV · %u분 · %d회", q.ns, vmax, (unsigned)((sec + 59) / 60), q.rep);
  }
