@@ -135,7 +135,37 @@ static void openAsk(uint8_t forId, int arg, const char* title, const char* sub, 
 static void setOpt(int i, const char* l, const char* r) { strncpy(mOpt[i], l, sizeof(mOpt[0]) - 1); mOpt[i][sizeof(mOpt[0]) - 1] = 0; strncpy(mOptR[i], r ? r : "", sizeof(mOptR[0]) - 1); mOptR[i][sizeof(mOptR[0]) - 1] = 0; }
 
 // row ids for settings / editor (what a tap on a row edits)
-enum : uint8_t { R_MODE = 1, R_RANGE, R_BRIGHT, R_DIM, R_OFF, R_WIFI, R_REMOTE, R_INFO, R_POWER,
+// ------------------------------------------------------------------ screen direction (auto from the accelerometer)
+// rotMode 0 auto, 1 power switch at the top (rotation 2), 2 power switch at the bottom (rotation 0); prefs "c3rot".
+// Auto: the screen's up-down axis (BMI270 Y, ROT_Y_SIGN) must lean more than 0.6 g the same way for 2.5 s; flat on a
+// table or in a run (break-in, DPS output on) it keeps the direction it has. Unsure = rotation 2 (stand, power on top).
+static const float ROT_Y_SIGN = 1.0f;                  // +g on Y when standing with the power switch at the bottom (rotation 0)
+static uint8_t rotMode = 0;
+static float gravX = 0, gravY = 0, gravZ = 0;
+static void applyRot(uint8_t r) {
+  if (gRot == r) return;
+  gRot = r; M5.Display.setRotation(r);
+  if (Serial) Serial.printf("ROT %u (grav %.2f %.2f %.2f)\n", r, gravX, gravY, gravZ);
+}
+static void rotStep(uint32_t now) {
+  static uint32_t at = 0, since = 0; static uint8_t want = 255;
+  if (now - at < 250) return; at = now;
+  if (rotMode) { applyRot(rotMode == 1 ? 2 : 0); return; }
+  const uint32_t head = accHead.load(std::memory_order_acquire);
+  if (!imuAddr || !accRing || head < 300) return;
+  const uint32_t mask = accCap - 1; int32_t sx = 0, sy = 0, sz = 0;
+  for (uint32_t k = head - 256; k != head; ++k) { const int16_t* d = accRing + (size_t)(k & mask) * 3; sx += d[0]; sy += d[1]; sz += d[2]; }
+  gravX = sx / 256.0f / IMU_LSB_PER_G; gravY = sy / 256.0f / IMU_LSB_PER_G; gravZ = sz / 256.0f / IMU_LSB_PER_G;
+  if (rmt::running || (rmt::dps::ready() && rmt::dps::get().on)) { want = 255; return; }
+  const float y = gravY * ROT_Y_SIGN;
+  const uint8_t w = (fabsf(y) > 0.6f && fabsf(y) > fabsf(gravX)) ? (y > 0 ? 0 : 2) : 255;
+  if (w == 255 || w == gRot) { want = 255; return; }
+  if (w != want) { want = w; since = now; return; }
+  if (now - since >= 2500) { applyRot(w); want = 255; }
+}
+static const char* rotName() { return rotMode == 1 ? "전원 스위치 위" : rotMode == 2 ? "전원 스위치 아래" : "자동"; }
+
+enum : uint8_t { R_MODE = 1, R_RANGE, R_BRIGHT, R_DIM, R_OFF, R_WIFI, R_REMOTE, R_INFO, R_POWER, R_ROT,
                  E_SLOT = 20, E_STAGE, E_AMP, E_CHK, E_TGTON, E_TGT, E_REP, E_REST, E_V, E_SEC, E_DIR, E_COOL, E_DEL, P_V, P_I };
 
 static const char* modeName(int m) { return m == MODE_VIB ? "진동" : m == MODE_MIC ? "소리" : "진동+소리"; }
@@ -186,6 +216,7 @@ static void startEdited() {
 static void onModal(int i) {                              // a choice in a pick / ok in a step or ask
   const uint8_t f = modFor; mod = M_NONE;
   switch (f) {
+    case R_ROT: rotMode = (uint8_t)i; prefs.putUChar("c3rot", rotMode); toast(rotName()); break;
     case R_MODE: { const PanoMode m = i == 0 ? MODE_BOTH : i == 1 ? MODE_VIB : MODE_MIC; if (m != gMode) applyMode(m); toast(i == 0 ? "진동+소리로 재요" : i == 1 ? "진동으로 재요" : "소리로 재요"); } break;
     case R_RANGE: { const PanoRange r = i == 0 ? RANGE_AUTO : i == 1 ? RANGE_WIDE : RANGE_LOW; if (r != gRange) applyRange(r); toast(r == RANGE_LOW ? "LOW: 260 Hz보다 빠르면 절반 값이 나와요" : "범위를 바꿨어요"); } break;
     case R_BRIGHT: applyBright(i == 0 ? 20 : i == 1 ? 40 : i == 2 ? 60 : i == 3 ? 80 : 100); break;
@@ -450,6 +481,7 @@ static void drawSets() {
   { const uint8_t ns = rmt::netState; row(i++, "원격 길들이기", !rmt::enabled() ? "꺼짐" : ns == 3 ? "서버 연결됨" : ns == 4 ? "서버가 거절함" : "연결 중", 0, 0, ns == 3 ? GOOD : ns == 4 ? BAD : 0, false); }
   row(i++, "폰 앱", bleConn ? "연결됨" : usbLink ? "USB로 연결됨" : "연결 안 됨", 0, 0, bleConn || usbLink ? ACC : 0, false);
   snprintf(r, sizeof(r), "%s · %s", APP_VER, gDevId); row(i++, "기기 정보", r, 0, 0, 0, false);
+  row(i++, "화면 방향", rotName(), R_ROT, 0);
   row(i++, "전원 끄기", "", R_POWER, 0, 0, true);
   listEnd(i);
   C.fillRect(0, 0, W, 23, BG);
@@ -569,6 +601,7 @@ static void tap(int x, int y) {
         case R_BRIGHT: { const int p = brightPct(); openPick(R_BRIGHT, 0, "화면 밝기", nullptr, 5, p < 30 ? 0 : p < 50 ? 1 : p < 70 ? 2 : p < 90 ? 3 : 4); setOpt(0, "20%", ""); setOpt(1, "40%", ""); setOpt(2, "60%", ""); setOpt(3, "80%", ""); setOpt(4, "100%", ""); } break;
         case R_DIM: openPick(R_DIM, 0, "화면 어둡게", "안 쓰면 화면을 어둡게 해요", 4, gDimS == 30 ? 0 : gDimS == 60 ? 1 : gDimS == 300 ? 2 : gDimS == 0 ? 3 : -1); setOpt(0, "30초 뒤", ""); setOpt(1, "1분 뒤", ""); setOpt(2, "5분 뒤", ""); setOpt(3, "안 어둡게", ""); break;
         case R_OFF: openPick(R_OFF, 0, "자동 꺼짐", "모터를 안 재면 꺼져요 (길들이기 중엔 안 꺼짐)", 4, gOffMin == 10 ? 0 : gOffMin == 30 ? 1 : gOffMin == 60 ? 2 : gOffMin == 0 ? 3 : -1); setOpt(0, "10분 뒤", ""); setOpt(1, "30분 뒤", ""); setOpt(2, "1시간 뒤", ""); setOpt(3, "안 꺼짐", ""); break;
+        case R_ROT: openPick(R_ROT, 0, "화면 방향", "자동은 세운 방향을 보고 돌려요 (길들이기 중엔 그대로)", 3, rotMode); setOpt(0, "자동", ""); setOpt(1, "전원 스위치 위", ""); setOpt(2, "전원 스위치 아래", ""); break;
         case R_POWER: openAsk(R_POWER, 0, "전원 끄기", "CoreS3를 끌까요? 켤 땐 옆 전원 버튼을 눌러요.", "끄기"); break;
         case E_SLOT: if (edDirty) { toast("먼저 저장하거나 ‹ 로 버리세요"); break; } openPick(E_SLOT, 0, "편집할 프리셋", nullptr, 3, edSlot); for (int k = 0; k < 3; ++k) { char sm[80] = "비어 있음"; if (k < rmt::nPre && rmt::presets[k][0]) rmt::preSummary(rmt::presets[k], sm, sizeof(sm)); char l[8]; snprintf(l, sizeof(l), "P%d", k + 1); setOpt(k, l, sm); } break;
         case E_STAGE: if (a == 99) { if (ed.ns < 10) { ed.st[ed.ns] = ed.ns ? ed.st[ed.ns - 1] : rmt::Stage{ 2.0f, 120, 0, 30 }; ed.ns++; edDirty = true; } } else openStage(a); break;
@@ -623,6 +656,7 @@ static void touch() {
 static bool ready = false;
 static void begin() {
   ready = true;
+  rotMode = prefs.getUChar("c3rot", 0); if (rotMode > 2) rotMode = 0;
   edSlot = 0; edFrom(rmt::nPre ? rmt::presets[0] : "");
 }
 static bool frame(bool force) {
@@ -638,7 +672,7 @@ static bool frame(bool force) {
   if (!was) { was = true; force = true; M5.setTouchButtonHeight(0); }
   if (now - histT >= 500) { histT = now; hist[histAt] = liveNow(); histAt = (uint8_t)((histAt + 1) % 120); if (histN < 120) ++histN; }
   if (rmt::running) markActive();
-  dirStep(now); dirStep2(now);
+  dirStep(now); dirStep2(now); rotStep(now);
   bannerToToast();
   { static bool ranWas = false; if (rmt::running && !ranWas && scr != BREAK && mod == M_NONE) go(BREAK); ranWas = rmt::running; }
   touch();
