@@ -169,7 +169,7 @@
      if (bleConn != lastConn) {
 --- a/pano_remote.h
 +++ b/pano_remote.h
-@@ -0,0 +1,772 @@
+@@ -0,0 +1,800 @@
 +// pano_remote.h - CoreS3 only (3.18): remote break-in (원격 길들이기).
 +//
 +// The CoreS3 joins the home Wi-Fi, drives the DPS-150 itself through its USB-C port (USB host, CDC-ACM, the same
@@ -807,80 +807,107 @@
 +  if (q.tgtOn) snprintf(o, n, "%d구간 %.1fV · %u분 · 목표 %.0fHz", q.ns, vmax, (unsigned)((sec + 59) / 60), q.target);
 +  else snprintf(o, n, "%d구간 %.1fV · %u분 · %d회", q.ns, vmax, (unsigned)((sec + 59) / 60), q.rep);
 +}
-+static void uiButton(int x, const char* t, uint16_t bg, uint16_t fg, bool on) {
-+  ui->fillRoundRect(x + 3, 197, 100, 40, 6, on ? bg : 0x2104);
-+  ui->setTextColor(on ? fg : 0x6B4D); ui->setTextDatum(middle_center); ui->drawString(t, x + 53, 217);
++static int uiW = 320, uiH = 240, uiBY = 197;          // screen size and the button row top (set in screen())
++static void uiButton(int i, const char* t, uint16_t bg, uint16_t fg, bool on) {
++  const int bw = uiW / 3, x = i * bw;
++  ui->fillRoundRect(x + 3, uiBY, bw - 6, uiH - uiBY - 3, 6, on ? bg : 0x2104);
++  ui->setTextColor(on ? fg : 0x6B4D); ui->setTextDatum(middle_center); ui->drawString(t, x + bw / 2, (uiBY + uiH - 3) / 2);
++}
++static void uiWrap(const char* s, int x, int y, int maxW, int lineH, int maxLines) {   // Korean text in lines (cut at whole letters)
++  M5Canvas& c = *ui; c.setTextDatum(top_left);
++  char line[128];
++  for (int ln = 0; ln < maxLines && *s; ++ln) {
++    size_t n = 0, ok = 0;
++    while (s[n]) {
++      size_t k = n + 1; while (s[k] && ((uint8_t)s[k] & 0xC0) == 0x80) ++k;   // one UTF-8 letter
++      if (k >= sizeof(line)) break;
++      memcpy(line, s, k); line[k] = 0;
++      if (c.textWidth(line) > maxW) break;
++      n = k; if (s[n] == ' ' || s[n] == 0) ok = n;
++    }
++    if (!s[n]) ok = n; else if (!ok || ln == maxLines - 1) ok = n;   // no space to break at: cut at the letter
++    memcpy(line, s, ok); line[ok] = 0; c.drawString(line, x, y + ln * lineH);
++    s += ok; while (*s == ' ') ++s;
++  }
 +}
 +static void uiDraw() {
 +  M5Canvas& c = *ui; const uint32_t now = millis(); const auto s = dps::get();
 +  const uint16_t OR = 0xFB20, GR = 0x07E0, GY = 0x8C71, DK = 0x2945;
++  const int W = uiW, H = uiH; const bool tall = H > W;
 +  c.fillSprite(TFT_BLACK);
 +  c.setFont(&fonts::efontKR_16); c.setTextSize(1);
 +  // top bar: title, Wi-Fi, server, DPS
-+  c.setTextColor(TFT_WHITE); c.setTextDatum(middle_left); c.drawString("파노체크 원격", 6, 13);
++  c.setTextColor(TFT_WHITE); c.setTextDatum(middle_left); c.drawString(tall ? "파노체크" : "파노체크 원격", 6, 13);
 +  const uint8_t ns = netState; const int rs = ns >= 2 ? WiFi.RSSI() : -127;
 +  const int bars = ns < 2 ? 0 : rs >= -55 ? 4 : rs >= -67 ? 3 : rs >= -78 ? 2 : 1;
-+  for (int b = 0; b < 4; ++b) { const int h = 4 + b * 4; c.fillRect(168 + b * 6, 21 - h, 4, h, b < bars ? TFT_WHITE : DK); }
++  const int wx = W - 152;
++  for (int b = 0; b < 4; ++b) { const int h = 4 + b * 4; c.fillRect(wx + b * 6, 21 - h, 4, h, b < bars ? TFT_WHITE : DK); }
 +  const uint16_t sc = ns == 3 ? GR : ns == 4 ? TFT_RED : ns >= 1 ? OR : DK;
-+  c.fillCircle(203, 13, 5, sc); c.setFont(&fonts::Font2); c.setTextDatum(middle_left); c.setTextColor(ns == 3 ? TFT_WHITE : GY); c.drawString("NET", 211, 13);
++  c.fillCircle(W - 117, 13, 5, sc); c.setFont(&fonts::Font2); c.setTextDatum(middle_left); c.setTextColor(ns == 3 ? TFT_WHITE : GY); c.drawString("NET", W - 109, 13);
 +  const bool dr = dps::ready();
-+  c.fillRoundRect(244, 3, 72, 20, 4, dr ? (s.on ? OR : 0x03E0) : DK);
-+  c.setTextColor(dr ? TFT_WHITE : GY); c.setTextDatum(middle_center); c.drawString(dps::pcSeen ? "PC USB" : dr ? (s.on ? "DPS ON" : "DPS") : "NO DPS", 280, 13);
-+  c.drawFastHLine(0, 26, 320, DK);
++  c.fillRoundRect(W - 76, 3, 72, 20, 4, dr ? (s.on ? OR : 0x03E0) : DK);
++  c.setTextColor(dr ? TFT_WHITE : GY); c.setTextDatum(middle_center); c.drawString(dps::pcSeen ? "PC USB" : dr ? (s.on ? "DPS ON" : "DPS") : "NO DPS", W - 40, 13);
++  c.drawFastHLine(0, 26, W, DK);
 +  // state line
 +  c.setFont(&fonts::efontKR_16);
 +  static const char* const PH[] = { "대기 중", "길들이기", "쿨링", "파노 측정", "쉬는 중", "준비 중" };
 +  const int ph = running ? (int)phase : 0;
 +  const uint16_t pc = !running ? GY : ph == 1 ? OR : ph == 2 ? 0x45FF : ph == 3 ? 0x07FF : TFT_WHITE;
 +  char t[96];
-+  if (running && ph == 1 && si >= 0) snprintf(t, sizeof(t), "%s %d단계 %s", PH[1], steps[si].g + 1, steps[si].d == 2 ? (kCyc % 2 ? "역" : "정") : steps[si].d ? "역" : "정");
++  if (running && ph == 1 && si >= 0) snprintf(t, sizeof(t), "%s %d단계 %s", tall ? "" : PH[1], steps[si].g + 1, steps[si].d == 2 ? (kCyc % 2 ? "역" : "정") : steps[si].d ? "역" : "정");
 +  else snprintf(t, sizeof(t), "%s", PH[ph < 6 ? ph : 0]);
-+  c.fillRoundRect(4, 31, 150, 22, 4, running ? 0x18C3 : TFT_BLACK); c.setTextColor(pc); c.setTextDatum(middle_left); c.drawString(t, 10, 42);
++  const char* st = t[0] == ' ' ? t + 1 : t;
++  if (running) c.fillRoundRect(4, 31, c.textWidth(st) + 14, 22, 4, 0x18C3);
++  c.setTextColor(pc); c.setTextDatum(middle_left); c.drawString(st, 11, 42);
 +  c.setTextDatum(middle_right); c.setTextColor(TFT_WHITE);
-+  if (running) { snprintf(t, sizeof(t), "사이클 %d / %d", kCyc + (ph == 3 ? 0 : 1) > prog.rep ? prog.rep : kCyc + (ph == 3 ? 0 : 1), prog.rep); c.drawString(t, 314, 42); }
-+  else { c.setTextColor(GY); c.drawString(gDir ? "방향: 역" : "방향: 정", 314, 42); }
++  if (running) { const int kk = kCyc + (ph == 3 ? 0 : 1) > prog.rep ? prog.rep : kCyc + (ph == 3 ? 0 : 1); snprintf(t, sizeof(t), tall ? "%d/%d회" : "사이클 %d / %d", kk, prog.rep); c.drawString(t, W - 6, 42); }
++  else { c.setTextColor(GY); c.drawString(gDir ? "방향: 역" : "방향: 정", W - 6, 42); }
 +  // big pano
 +  const bool fresh = liveHz > 0 && now - liveAt < 1500;
++  const int hzY = tall ? 98 : 88, hzR = W - 50;
 +  c.setFont(&fonts::Font7); c.setTextSize(1); c.setTextDatum(middle_right); c.setTextColor(fresh && !liveHold ? TFT_WHITE : GY);
 +  if (fresh) snprintf(t, sizeof(t), "%.1f", (float)liveHz); else strcpy(t, "---");
-+  c.drawString(t, 262, 88);
-+  c.setFont(&fonts::Font4); c.setTextDatum(middle_left); c.setTextColor(GY); c.drawString("Hz", 268, 98);
++  c.drawString(t, hzR, hzY);
++  c.setFont(&fonts::Font4); c.setTextDatum(middle_left); c.setTextColor(GY); c.drawString("Hz", hzR + 6, hzY + 10);
 +  c.setFont(&fonts::efontKR_16); c.setTextDatum(middle_left);
-+  if (running && prog.tgtOn) { snprintf(t, sizeof(t), "목표 %.0fHz", prog.target); c.setTextColor(OR); c.drawString(t, 8, 68); }
-+  if (fresh && liveHold) { c.setTextColor(GY); c.drawString("멈춤", 8, 92); }
++  if (running && prog.tgtOn) { snprintf(t, sizeof(t), "목표 %.0fHz", prog.target); c.setTextColor(OR); c.drawString(t, 8, tall ? 64 : 68); }
++  if (fresh && liveHold) { c.setTextColor(GY); c.setTextDatum(middle_right); c.drawString("멈춤", W - 8, tall ? 64 : 68); }
 +  // three cells: voltage, current, time left
-+  long left = running && phaseEnd > now ? (long)((phaseEnd - now + 999) / 1000) : -1;
++  const long left = running && phaseEnd > now ? (long)((phaseEnd - now + 999) / 1000) : -1;
++  const int cw = W / 3, cy = tall ? 128 : 120;
 +  for (int k = 0; k < 3; ++k) {
-+    const int x = k * 107;
-+    c.drawRoundRect(x + 3, 120, 101, 54, 5, DK);
++    const int x = k * cw;
++    c.drawRoundRect(x + 2, cy, cw - 4, 54, 5, DK);
 +    c.setFont(&fonts::efontKR_16); c.setTextColor(GY); c.setTextDatum(top_center);
-+    c.drawString(k == 0 ? "전압" : k == 1 ? "전류" : "남은 시간", x + 53, 124);
++    c.drawString(k == 0 ? "전압" : k == 1 ? "전류" : tall ? "남은" : "남은 시간", x + cw / 2, cy + 4);
 +    c.setFont(&fonts::Font4); c.setTextColor(TFT_WHITE); c.setTextDatum(top_center);
 +    if (k == 0) { if (dr) snprintf(t, sizeof(t), "%.2fV", s.v); else strcpy(t, "-"); }
 +    else if (k == 1) { if (dr) snprintf(t, sizeof(t), "%.2fA", s.i); else strcpy(t, "-"); if (dr && s.cc) c.setTextColor(OR); }
 +    else { if (left >= 0) snprintf(t, sizeof(t), "%ld:%02ld", left / 60, left % 60); else strcpy(t, "-"); }
-+    c.drawString(t, x + 53, 145);
++    if (c.textWidth(t) > cw - 8) c.setFont(&fonts::Font2);
++    c.drawString(t, x + cw / 2, cy + 25);
 +  }
-+  // message line: a note from a tap, the run's message, or the chosen preset
-+  c.setFont(&fonts::efontKR_16); c.setTextDatum(middle_left);
++  // message lines: a note from a tap, the run's message, or the chosen preset
++  c.setFont(&fonts::efontKR_16);
++  const int my = cy + 60, lines = tall ? (uiBY - my - 2) / 20 : 1;
 +  char pre[80] = "";
-+  if (uiNote[0] && now - uiNoteAt < 4000) { c.setTextColor(OR); c.drawString(uiNote, 6, 186); }
-+  else if (msg[0] && (running || now - msgAt < 120000)) { c.setTextColor(msgGood ? GR : TFT_RED); c.drawString(msg, 6, 186); }
-+  else if (nPre) { preSummary(presets[selPre], pre, sizeof(pre)); snprintf(t, sizeof(t), "P%d  %s", selPre + 1, pre); c.setTextColor(TFT_WHITE); c.drawString(t, 6, 186); }
-+  else { c.setTextColor(GY); c.drawString("폰 앱에서 한 번 시작하면 여기 저장돼요", 6, 186); }
++  if (uiNote[0] && now - uiNoteAt < 4000) { c.setTextColor(OR); uiWrap(uiNote, 6, my, W - 12, 20, lines); }
++  else if (msg[0] && (running || now - msgAt < 120000)) { c.setTextColor(msgGood ? GR : TFT_RED); uiWrap(msg, 6, my, W - 12, 20, lines); }
++  else if (nPre) { preSummary(presets[selPre], pre, sizeof(pre)); snprintf(t, sizeof(t), "P%d  %s", selPre + 1, pre); c.setTextColor(TFT_WHITE); uiWrap(t, 6, my, W - 12, 20, lines); }
++  else { c.setTextColor(GY); uiWrap("폰 앱에서 한 번 시작하면 여기 저장돼요", 6, my, W - 12, 20, lines); }
 +  // buttons
 +  const bool armed = uiArmAt && now - uiArmAt < 3000;
 +  if (running) uiButton(0, "정지", TFT_RED, TFT_WHITE, true);
 +  else uiButton(0, armed ? "한 번 더" : "시작", armed ? OR : 0x03E0, TFT_WHITE, nPre > 0 && dr);
-+  uiButton(107, gDir ? "역방향" : "정방향", 0x4208, TFT_WHITE, !running);
-+  snprintf(t, sizeof(t), nPre ? "프리셋 %d/%d" : "프리셋 -", selPre + 1, nPre);
-+  uiButton(214, t, 0x4208, TFT_WHITE, !running && nPre > 1);
++  uiButton(1, gDir ? (tall ? "역" : "역방향") : (tall ? "정" : "정방향"), 0x4208, TFT_WHITE, !running);
++  if (tall) snprintf(t, sizeof(t), nPre ? "P %d/%d" : "P -", selPre + 1, nPre); else snprintf(t, sizeof(t), nPre ? "프리셋 %d/%d" : "프리셋 -", selPre + 1, nPre);
++  uiButton(2, t, 0x4208, TFT_WHITE, !running && nPre > 1);
 +}
 +static void uiTap(int x, int y) {
 +  const uint32_t now = millis();
 +  if (y < 27) { uiHidden = true; return; }
-+  if (y < 195) return;
-+  const int b = x / 107;
++  if (y < uiBY - 2) return;
++  const int b = x / (uiW / 3);
 +  if (b == 0) {
 +    if (running) { stopRun("CoreS3 화면에서 멈췄어요"); uiArmAt = 0; return; }
 +    if (!nPre) { note("저장된 프리셋이 없어요"); return; }
@@ -904,8 +931,9 @@
 +    if (M5.BtnC.wasPressed()) uiHidden = false; else { if (uiWas) { uiWas = false; } return false; }
 +  }
 +  if (!ui) {
++    uiW = M5.Display.width(); uiH = M5.Display.height(); uiBY = uiH > uiW ? uiH - 62 : 197;
 +    ui = new M5Canvas(&M5.Display); ui->setColorDepth(16); ui->setPsram(true);
-+    if (!ui->createSprite(320, 240)) { delete ui; ui = nullptr; return false; }
++    if (!ui->createSprite(uiW, uiH)) { delete ui; ui = nullptr; return false; }
 +  }
 +  if (!uiWas) { uiWas = true; force = true; M5.setTouchButtonHeight(0); }
 +  if (running) markActive();
@@ -944,27 +972,149 @@
 +}  // namespace rmt
 --- a/tools/fw-cores3/port_cores3.js
 +++ b/tools/fw-cores3/port_cores3.js
-@@ -127,11 +127,11 @@
+@@ -101,7 +101,7 @@
+ rep(`  gRot = (prefs.getUChar("rot", 1) == 3) ? 3 : 1;
+   M5.Display.setRotation(gRot);`, `  gRot = (prefs.getUChar("rot", 1) == 3) ? 3 : 1;
+ #if PANO_C3
+-  gRot = 1;
++  gRot = C3_ROT;
+   M5.Display.setRotation(gRot);
+   scrSetup();
+ #else
+@@ -125,17 +125,29 @@
+ #if PANO_C3
+ static uint16_t* gScrShadow = nullptr;                   // what is on the real screen now (240 x 135)
  static bool gScrAll = true;
- static const int C3_GY = 137, C3_GH = 56, C3_BY = 195;   // graph top / height, touch buttons top
+-static const int C3_GY = 137, C3_GH = 56, C3_BY = 195;   // graph top / height, touch buttons top
++// 3.18: the CoreS3 panel is 320x240 at rotation 0 (landscape) and 240x320 at rotation 1 (portrait, USB-C down).
++// C3_ROT picks it; every place below takes its size from the screen (portrait: picture, score, graph, buttons stacked).
++#define C3_ROT 0
++static int C3_W = 320, C3_H = 240;
++static int C3_SX = 240, C3_SY = 0, C3_SW = 80, C3_SH = 135;   // score panel
++static int C3_GX = 0, C3_GY = 137, C3_GW = 320, C3_GH = 56;   // graph
++static int C3_BY = 195;                                       // touch buttons top
++static void c3Layout() {
++  C3_W = M5.Display.width(); C3_H = M5.Display.height();
++  if (C3_H > C3_W) { C3_SX = 0; C3_SY = 137; C3_SW = C3_W; C3_SH = 54; C3_GX = 0; C3_GY = 193; C3_GW = C3_W; C3_GH = 56; C3_BY = 252; }
++  else { C3_SX = 240; C3_SY = 0; C3_SW = C3_W - 240; C3_SH = 135; C3_GX = 0; C3_GY = 137; C3_GW = C3_W; C3_GH = 56; C3_BY = 195; }
++}
  static void drawTouchButtons() {
 -  static const char* const lab[2] = { "A  MODE", "B  RANGE" };
 +  static const char* const lab[3] = { "A  MODE", "B  RANGE", "C  REMOTE" };
    M5.Display.startWrite();
-   M5.Display.fillRect(0, C3_BY, 320, 240 - C3_BY, TFT_BLACK);
+-  M5.Display.fillRect(0, C3_BY, 320, 240 - C3_BY, TFT_BLACK);
++  M5.Display.fillRect(0, C3_BY, C3_W, C3_H - C3_BY, TFT_BLACK);
    M5.Display.setFont(&fonts::Font2); M5.Display.setTextDatum(middle_center); M5.Display.setTextPadding(0);
 -  for (int i = 0; i < 2; ++i) {
+-    const int x = i * 107;
+-    M5.Display.drawRoundRect(x + 4, C3_BY + 4, 99, 240 - C3_BY - 8, 6, TFT_DARKGREY);
++  const int bw = C3_W / 3;
 +  for (int i = 0; i < (rmtAvail() ? 3 : 2); ++i) {
-     const int x = i * 107;
-     M5.Display.drawRoundRect(x + 4, C3_BY + 4, 99, 240 - C3_BY - 8, 6, TFT_DARKGREY);
++    const int x = i * bw;
++    M5.Display.drawRoundRect(x + 4, C3_BY + 4, bw - 8, C3_H - C3_BY - 8, 6, TFT_DARKGREY);
      M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-@@ -224,6 +224,9 @@
+-    M5.Display.drawString(lab[i], x + 53, (C3_BY + 240) / 2);
++    M5.Display.drawString(lab[i], x + bw / 2, (C3_BY + C3_H) / 2);
+   }
+   M5.Display.endWrite();
+ }
+@@ -152,19 +164,32 @@
+   pKey = key; pTag = tag;
+   const uint16_t col = g == 0 ? TFT_GREEN : g == 1 ? TFT_YELLOW : g == 2 ? TFT_RED : TFT_DARKGREY;
+   M5.Display.startWrite();
+-  M5.Display.fillRect(240, 0, 80, 135, TFT_BLACK);
+-  M5.Display.drawFastVLine(241, 4, 127, 0x2945);
+-  M5.Display.setTextPadding(0); M5.Display.setTextDatum(top_center);
+-  M5.Display.setFont(&fonts::Font2); M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+-  M5.Display.drawString(tag, 281, 8);
++  M5.Display.fillRect(C3_SX, C3_SY, C3_SW, C3_SH, TFT_BLACK);
+   char t[8];
+   if (g <= 2) snprintf(t, sizeof(t), "%u", (unsigned)s); else strcpy(t, g == 4 ? "..." : "--");
+-  M5.Display.setFont(&fonts::Font4); M5.Display.setTextSize(s >= 100 && g <= 2 ? 1.0f : 1.4f);
+-  M5.Display.setTextColor(col, TFT_BLACK); M5.Display.setTextDatum(middle_center);
+-  M5.Display.drawString(t, 281, 62);
+-  M5.Display.setTextSize(1);
+-  M5.Display.setFont(&fonts::Font2);
+-  M5.Display.drawString(g == 0 ? "GOOD" : g == 1 ? "FAIR" : g == 2 ? "CHECK" : g == 4 ? "MEASURING" : "", 281, 104);
++  const char* gr = g == 0 ? "GOOD" : g == 1 ? "FAIR" : g == 2 ? "CHECK" : g == 4 ? "MEASURING" : "";
++  M5.Display.setTextPadding(0);
++  if (C3_SW > C3_SH) {                                   // portrait: one wide row (label + grade left, number right)
++    M5.Display.drawRoundRect(C3_SX + 1, C3_SY + 1, C3_SW - 2, C3_SH - 2, 5, 0x2945);
++    M5.Display.setFont(&fonts::Font2); M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
++    M5.Display.setTextDatum(top_left); M5.Display.drawString(tag, C3_SX + 10, C3_SY + 7);
++    M5.Display.setTextColor(col, TFT_BLACK); M5.Display.setTextDatum(bottom_left); M5.Display.drawString(gr, C3_SX + 10, C3_SY + C3_SH - 7);
++    M5.Display.setFont(&fonts::Font4); M5.Display.setTextSize(1.4f);
++    M5.Display.setTextDatum(middle_right); M5.Display.drawString(t, C3_SX + C3_SW - 12, C3_SY + C3_SH / 2 + 1);
++    M5.Display.setTextSize(1);
++  } else {
++    const int cx = C3_SX + C3_SW / 2;
++    M5.Display.drawFastVLine(C3_SX + 1, 4, 127, 0x2945);
++    M5.Display.setTextDatum(top_center);
++    M5.Display.setFont(&fonts::Font2); M5.Display.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
++    M5.Display.drawString(tag, cx, 8);
++    M5.Display.setFont(&fonts::Font4); M5.Display.setTextSize(s >= 100 && g <= 2 ? 1.0f : 1.4f);
++    M5.Display.setTextColor(col, TFT_BLACK); M5.Display.setTextDatum(middle_center);
++    M5.Display.drawString(t, cx, 62);
++    M5.Display.setTextSize(1);
++    M5.Display.setFont(&fonts::Font2);
++    M5.Display.drawString(gr, cx, 104);
++  }
+   M5.Display.endWrite();
+ }
+ // ---- pano graph: one point every 0.5 s, 120 points = 60 s, scale follows the values
+@@ -182,8 +207,8 @@
+   float lo = 1e9f, hi = 0;
+   for (int i = 0; i < gHistN; ++i) { const float v = gHist[i]; if (v > 0) { if (v < lo) lo = v; if (v > hi) hi = v; } }
+   M5.Display.startWrite();
+-  M5.Display.fillRect(0, C3_GY, 320, C3_GH, TFT_BLACK);
+-  M5.Display.drawRect(0, C3_GY, 320, C3_GH, 0x2945);
++  M5.Display.fillRect(C3_GX, C3_GY, C3_GW, C3_GH, TFT_BLACK);
++  M5.Display.drawRect(C3_GX, C3_GY, C3_GW, C3_GH, 0x2945);
+   M5.Display.setFont(&fonts::Font0); M5.Display.setTextPadding(0); M5.Display.setTextColor(TFT_DARKGREY, TFT_BLACK);
+   M5.Display.setTextDatum(top_left); M5.Display.drawString("60 s", 4, C3_GY + 3);
+   if (hi > 0) {
+@@ -192,13 +217,13 @@
+     if (half < 2) half = 2;
+     lo = mid - half * 1.15f; hi = mid + half * 1.15f;
+     char t[16];
+-    M5.Display.setTextDatum(top_right); snprintf(t, sizeof(t), "%.0f", hi); M5.Display.drawString(t, 316, C3_GY + 3);
+-    M5.Display.setTextDatum(bottom_right); snprintf(t, sizeof(t), "%.0f", lo); M5.Display.drawString(t, 316, C3_GY + C3_GH - 3);
++    M5.Display.setTextDatum(top_right); snprintf(t, sizeof(t), "%.0f", hi); M5.Display.drawString(t, C3_GW - 4, C3_GY + 3);
++    M5.Display.setTextDatum(bottom_right); snprintf(t, sizeof(t), "%.0f", lo); M5.Display.drawString(t, C3_GW - 4, C3_GY + C3_GH - 3);
+     int px = -1, py = 0;
+     for (int k = 0; k < gHistN; ++k) {
+       const int idx = (gHistAt + 120 - gHistN + k) % 120;
+       const float v = gHist[idx];
+-      const int x = 2 + (120 - gHistN + k) * 316 / 119;
++      const int x = 2 + (120 - gHistN + k) * (C3_GW - 4) / 119;
+       if (v <= 0) { px = -1; continue; }
+       int y = C3_GY + C3_GH - 3 - (int)((v - lo) / (hi - lo) * (C3_GH - 6));
+       if (y < C3_GY + 2) y = C3_GY + 2; if (y > C3_GY + C3_GH - 3) y = C3_GY + C3_GH - 3;
+@@ -217,13 +242,17 @@
+   asm volatile("" :: "r"(kBoardTag));                   // keeps "PCBOARD=C3" in the file (the linker drops unused data)
+   gScrShadow = (uint16_t*)heap_caps_malloc(240 * 135 * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+   if (!gScrShadow) gScrShadow = (uint16_t*)heap_caps_malloc(240 * 135 * 2, MALLOC_CAP_8BIT);
++  c3Layout();
+   M5.Display.fillScreen(TFT_BLACK);
+-  M5.setTouchButtonHeight(240 - C3_BY);                  // bottom band: left third = A, middle = B (M5Unified)
++  M5.setTouchButtonHeight(C3_H - C3_BY);                  // bottom band: left third = A, middle = B (M5Unified)
+   drawTouchButtons();
+   gScrAll = true;
  }
  // Copies changed lines of the 240x135 picture to the screen (1:1, top left) and keeps the side panels. At most every 40 ms.
  static void scrFlush(bool force) {
 +  static bool stWas = false;                             // 3.18: the remote station screen (pano_remote.h) owns the display
 +  if (rmtScreen(force)) { stWas = true; return; }
-+  if (stWas) { stWas = false; M5.Display.fillScreen(TFT_BLACK); M5.setTouchButtonHeight(240 - C3_BY); drawTouchButtons(); gScrAll = true; force = true; }
++  if (stWas) { stWas = false; M5.Display.fillScreen(TFT_BLACK); M5.setTouchButtonHeight(C3_H - C3_BY); drawTouchButtons(); gScrAll = true; force = true; }
    static uint32_t last = 0;
    const uint32_t now = millis();
    if (!force && now - last < 40) return;
+@@ -244,7 +273,7 @@
+   const bool want = gActivated && !ota::busy();
+   if (want != panels) {
+     panels = want;
+-    if (!want) { M5.Display.fillRect(240, 0, 80, 135, TFT_BLACK); M5.Display.fillRect(0, C3_GY, 320, C3_GH, TFT_BLACK); }
++    if (!want) { M5.Display.fillRect(C3_SX, C3_SY, C3_SW, C3_SH, TFT_BLACK); M5.Display.fillRect(C3_GX, C3_GY, C3_GW, C3_GH, TFT_BLACK); }
+     else { c3Score(true); c3Graph(true); }
+   } else if (panels) { c3Score(gScrAll); c3Graph(gScrAll); }
+   gScrAll = false;
