@@ -1,5 +1,5 @@
---- a/PanoTrio.ino	2026-12-03 05:47:24.121605583 +0000
-+++ b/PanoTrio.ino	2026-12-03 05:47:40.824851619 +0000
+--- a/PanoTrio.ino
++++ b/PanoTrio.ino
 @@ -46,7 +46,7 @@
  #include "pano_ina.h"                                    // optional INA219 motor voltage/current sensor
  
@@ -15,7 +15,7 @@
  static uint8_t  gDir = 0;                                // 0 forward, 1 reverse
 +static bool     gRelayKeepPower = false;                 // 3.18 CoreS3 remote: the 5 V bus stays on (USB host), relay pins stay driven
 +// 3.18 CoreS3 remote break-in (pano_remote.h); stubs on the other sticks
-+static void rmtY(const uint8_t* v, size_t len); static void rmtInfo(char* o, size_t n); static bool rmtBusy(); static bool rmtActive();
++static void rmtY(const uint8_t* v, size_t len); static void rmtZ(uint8_t v); static void rmtInfo(char* o, size_t n); static bool rmtBusy(); static bool rmtActive();
 +static void rmtButton(); static void rmtSerial(const char* s);
  static uint8_t  gOffMin = 10;                            // stick turns off after this many idle minutes (0 = never)
  static bool     gSave   = true;                          // slower CPU while no motor is running
@@ -73,8 +73,8 @@
    snprintf(win, sizeof(win), ";WIN=1%s%s%s", winOn() ? ";WL=" : "", winOn() ? rangeName() : "", gWinAuto ? ";WX=1" : "");
 -  char s[400];
 -  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
-+  char rm[48] = ""; rmtInfo(rm, sizeof(rm));
-+  char s[448];
++  char rm[160] = ""; rmtInfo(rm, sizeof(rm));
++  char s[560];
 +  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
                          gBright, VIB_MIN_MG, (unsigned long)(gWaitMs / 100), gHotHz, gDimS, gOffMin, (int)gSave, (int)gSbOff, gBatt, (int)usb, (int)(gLockKey != 0), (int)gUnlocked, gRvkLv, (int)gDir, (int)gRelayHigh, (int)gClk, (int)gClk12, (int)gClkBat, gClkBr, gMicAmp * 10.0f, (int)ina::present(),
 -                        gBname[0] ? ";BNM=" : "", gBname, btn, win, hw);
@@ -82,16 +82,17 @@
    if (len >= (int)sizeof(s) && Serial) Serial.printf("INFO cut (%d)\n", len);
    if (gInfoPrint && Serial) { gInfoPrint = false; Serial.printf("INFO %s (%u bytes)\n", s, (unsigned)strlen(s)); }
    bleInfo->setValue((uint8_t*)s, strlen(s));
-@@ -1605,7 +1613,7 @@
+@@ -1605,7 +1613,8 @@
      if (kind == 'R' && val < 3 && val != gRange) applyRange((PanoRange)val);
      if (kind == 'O' && val == 1) { if (Serial) Serial.printf("POWER OFF (app)\n"); powerOffNow(); }   // app: switch the stick off
      if (kind == 'X') { applyMode(gMode); clearMax("app reset"); }   // app: reset measuring (clears the held result and MAX)
 -    if (kind == 'D' && val < 2 && gActivated) applyDir(val);   // app: motor direction relay (0 forward, 1 reverse)
++    if (kind == 'Z' && gActivated) rmtZ((uint8_t)val);   // 3.18 CoreS3: Wi-Fi scan for the remote setup
 +    if (kind == 'D' && val < 2 && gActivated) { if (rmtBusy()) { if (Serial) Serial.printf("DIR ignored (remote run)\n"); } else applyDir(val); }   // app: motor direction relay (0 forward, 1 reverse)
      }
    }
    if (gSetPending.exchange(false)) {                       // app: settings (only when not locked out)
-@@ -1635,6 +1643,7 @@
+@@ -1635,6 +1644,7 @@
    if (gWinPending.exchange(false)) {                       // app: search window (activated stick, unlocked connection)
      const int lo = gWinInLo, hi = gWinInHi;
      if (!gActivated || !gUnlocked) { if (Serial) Serial.printf("WIN ignored (%s)\n", gActivated ? "locked" : "not activated"); }
@@ -99,7 +100,7 @@
      else { markActive(); setWindow(lo, hi, "app"); }
    }
    static uint32_t last = 0;
-@@ -1934,6 +1943,7 @@
+@@ -1934,6 +1944,7 @@
                                                                   (unsigned long)micHead.load(), (int)micOn.load(), (unsigned long)accHead.load(),
                                                                   (unsigned long)imuOverruns.load(), (unsigned long)imuErrors.load(), (int)gSlow, (unsigned long)imuLate.load(), (unsigned long)imuMaxUs.load());
        else if (strncmp(line, "ACT ", 4) == 0) tryActivateText(line + 4);
@@ -107,7 +108,7 @@
        else if (strncmp(line, "DIR ", 4) == 0) { if (gActivated) applyDir(numAtoi(line + 4) != 0); }
        else if (strncmp(line, "NAME", 4) == 0 && (line[4] == 0 || line[4] == ' ') && !gNamePending.load()) {   // NAME [text]: Bluetooth name like 'N'
          strncpy(gNameIn, line[4] ? line + 5 : "", 17); gNameIn[17] = 0; gNameSerial = true; gNamePending = true;
-@@ -2018,6 +2028,7 @@
+@@ -2018,6 +2029,7 @@
    if (lv == 0) { armed = true; return; }
    if (!armed) return;
    armed = false;
@@ -115,7 +116,7 @@
    gBtnSeq++; gBtnKind = (uint8_t)lv;
    markActive(); if (gDimmed) { gDimmed = false; M5.Display.setBrightness(gBright); }
    if (!bleConn) showBanner("CONNECT APP", 0xC800, 1500);
-@@ -2104,6 +2115,28 @@
+@@ -2104,6 +2116,30 @@
    M5.Display.drawString(text, 8, 34 + row * 18);
  }
  
@@ -123,6 +124,7 @@
 +#if PANO_C3
 +#include "pano_remote.h"
 +static void rmtY(const uint8_t* v, size_t len) { rmt::onY(v, len); }
++static void rmtZ(uint8_t v) { rmt::onZ(v); }
 +static void rmtInfo(char* o, size_t n) { rmt::info(o, n); }
 +static bool rmtBusy() { return rmt::busy(); }
 +static bool rmtActive() { return rmt::active(); }
@@ -132,6 +134,7 @@
 +static void rmtLoop(uint32_t now) { rmt::loop(now); }
 +#else
 +static void rmtY(const uint8_t*, size_t) {}
++static void rmtZ(uint8_t) {}
 +static void rmtInfo(char* o, size_t n) { if (n) o[0] = 0; }
 +static bool rmtBusy() { return false; }
 +static bool rmtActive() { return false; }
@@ -144,7 +147,7 @@
  void setup() {
  #if PANO_P2
    setCpuFrequencyMhz(160);         // Plus2: fixed 160 MHz from the start, never changed while running
-@@ -2182,6 +2215,7 @@
+@@ -2182,6 +2218,7 @@
    setBig(false, 0, TFT_WHITE); clearVib(); clearMic(); setStatus("", TFT_DARKGREY);
    gRedrawAll = true;
    markActive();
@@ -152,7 +155,7 @@
  }
  
  void loop() {
-@@ -2210,6 +2244,7 @@
+@@ -2210,6 +2247,7 @@
    ina::step(now);                                          // motor voltage/current sensor (if one is plugged in)
    { static bool inaWas = false; if (ina::present() != inaWas) { inaWas = ina::present(); bleUpdateInfo(true); } }
    bleService(now);
@@ -160,9 +163,9 @@
    {                                                        // notice when the phone connects / disconnects
      static bool lastConn = false;
      if (bleConn != lastConn) {
---- /dev/null	2026-12-02 23:15:05.654343006 +0000
-+++ b/pano_remote.h	2026-12-03 05:58:51.536857312 +0000
-@@ -0,0 +1,583 @@
+--- a/pano_remote.h
++++ b/pano_remote.h
+@@ -0,0 +1,623 @@
 +// pano_remote.h - CoreS3 only (3.18): remote break-in (원격 길들이기).
 +//
 +// The CoreS3 joins the home Wi-Fi, drives the DPS-150 itself through its USB-C port (USB host, CDC-ACM, the same
@@ -653,6 +656,37 @@
 +
 +// ------------------------------------------------------------------ network task (Wi-Fi + the worker)
 +static std::atomic<uint8_t> netState{ 0 };                // 0 off 1 Wi-Fi connecting 2 Wi-Fi ok 3 worker ok 4 worker refused
++// Wi-Fi scan for the app ('Z' 255 = scan, 'Z' i = show network i in INFO as RWP, 'Z' 254 = hide)
++struct Net { char ssid[33]; int8_t rssi; bool lock; };
++static Net nets[12]; static std::atomic<uint8_t> scanSt{ 0 }, scanN{ 0 };   // scanSt 0 none 1 scanning 2 done 3 failed
++static std::atomic<bool> reqScan{ false }, infoDirty{ false }; static int pageSel = -1;
++static void doScan(bool begun) {                          // in netTask
++  scanSt = 1; infoDirty = true;
++  if (!begun) WiFi.mode(WIFI_STA);
++  else if (WiFi.status() != WL_CONNECTED) WiFi.disconnect();   // stop connect attempts while scanning
++  const int16_t n = WiFi.scanNetworks(false, false);
++  uint8_t k = 0;
++  for (int i = 0; i < n; ++i) {
++    String s = WiFi.SSID(i); if (!s.length() || s.length() > 32) continue;
++    const int8_t r = (int8_t)WiFi.RSSI(i); const bool lk = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
++    int j = 0; for (; j < k; ++j) if (strcmp(nets[j].ssid, s.c_str()) == 0) break;
++    if (j < k) { if (r > nets[j].rssi) nets[j].rssi = r; continue; }
++    Net e; strcpy(e.ssid, s.c_str()); e.rssi = r; e.lock = lk;
++    if (k < 12) nets[k++] = e;
++    else { int w = 0; for (int q = 1; q < 12; ++q) if (nets[q].rssi < nets[w].rssi) w = q; if (r > nets[w].rssi) nets[w] = e; }
++  }
++  std::sort(nets, nets + k, [](const Net& a, const Net& b) { return a.rssi > b.rssi; });
++  WiFi.scanDelete();
++  if (!begun) WiFi.mode(WIFI_OFF);
++  scanN = k; scanSt = n < 0 ? 3 : 2; infoDirty = true;
++  if (Serial) Serial.printf("RM scan: %d found, %u kept\n", (int)n, (unsigned)k);
++}
++static void onZ(uint8_t v) {                              // from the main loop (unlocked, activated)
++  if (v == 255) { if (scanSt != 1) { pageSel = -1; reqScan = true; scanSt = 1; } }
++  else if (v == 254) pageSel = -1;
++  else if (v < scanN) pageSel = v;
++  bleUpdateInfo(true);
++}
 +static uint32_t lastAck = 0;
 +static void handleCmd(const char* c) {
 +  if (c[0] == 'S' && c[1] == ' ') startRun(c + 2);
@@ -669,6 +703,7 @@
 +  for (;;) {
 +    vTaskDelay(pdMS_TO_TICKS(200));
 +    if (reWifi.exchange(false) && begun) { WiFi.disconnect(); begun = false; }
++    if (reqScan.exchange(false)) { doScan(begun); if (begun && WiFi.status() != WL_CONNECTED) begun = false; continue; }
 +    if (!enabled()) { if (begun) { WiFi.disconnect(true); begun = false; } netState = 0; continue; }
 +    if (!begun) { WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.begin(ssid, pass); begun = true; netState = 1; last = 0; }
 +    if (WiFi.status() != WL_CONNECTED) { netState = 1; continue; }
@@ -710,6 +745,7 @@
 +static bool active() { return enabled() && (dps::host || running); }   // keep the CoreS3 awake (no auto off, no slow CPU)
 +static void loop(uint32_t now) {
 +  if (yPending.exchange(false)) applyY();
++  if (infoDirty.exchange(false)) bleUpdateInfo(true);
 +  { static uint32_t at = 0; if (now - at >= 100) { at = now;
 +      liveHz = (sBig[0] >= '0' && sBig[0] <= '9') ? (float)atof(sBig) : 0.0f; liveHold = strncmp(sStatus, "HOLD", 4) == 0; liveAt = now; } }
 +  const int d = reqDir.exchange(-1); if (d >= 0) applyDir(d);
@@ -731,10 +767,17 @@
 +      if (s == 3) showBanner("REMOTE ONLINE", TFT_BLUE, 2000); else if (s == 4) showBanner("REMOTE: ID TAKEN", 0xC800, 4000); bleUpdateInfo(true); } }
 +}
 +static void stationButton() { if (running) stopRun("CoreS3 버튼으로 멈췄어요"); }
-+static void info(char* o, size_t cap) { snprintf(o, cap, ";RM=1;RMS=%d;RMN=%u;RMR=%d;RMD=%d", enabled() ? 1 : 0, (unsigned)netState.load(), (int)running.load(), (int)dps::ready()); }
++static void info(char* o, size_t cap) {
++  char pg[96] = "";
++  const int i = pageSel;
++  if (scanSt == 2 && i >= 0 && i < (int)scanN) { char hx[65]; hexOf((const uint8_t*)nets[i].ssid, strlen(nets[i].ssid), hx); snprintf(pg, sizeof(pg), ";RWP=%d.%d.%d.%s", i, (int)nets[i].rssi, nets[i].lock ? 1 : 0, hx); }
++  snprintf(o, cap, ";RM=1;RMS=%d;RMN=%u;RMR=%d;RMD=%d;RWS=%u.%u%s", enabled() ? 1 : 0, (unsigned)netState.load(), (int)running.load(), (int)dps::ready(), (unsigned)scanSt.load(), (unsigned)scanN.load(), pg);
++}
 +static bool busy() { return running; }
 +static void serialLine(const char* s) {                   // RM ssid|pass|key  /  RM OFF  /  RM  (status)  /  RM STOP
 +  if (strcmp(s, "RM") == 0) { char b[1800]; status(b, sizeof(b)); if (Serial) Serial.printf("RM ssid=%s net=%u kh=%.8s new=%d\n%s\n", ssid, (unsigned)netState.load(), kh, (int)khNew, b); return; }
++  if (strcmp(s, "RM SCAN") == 0) { onZ(255); return; }
++  if (strncmp(s, "RM NET ", 7) == 0) { const int i = atoi(s + 7); if (i >= 0 && i < (int)scanN) Serial.printf("RM net %d %s %d %d\n", i, nets[i].ssid, (int)nets[i].rssi, (int)nets[i].lock); return; }
 +  if (strcmp(s, "RM STOP") == 0) { stopRun("시리얼로 멈췄어요"); return; }
 +  if (strncmp(s, "RM RUN ", 7) == 0) { startRun(s + 7); return; }
 +  if (strcmp(s, "RM OFF") == 0) { yTotal = 0; const bool u = gUnlocked; gUnlocked = true; applyY(); gUnlocked = u; return; }
