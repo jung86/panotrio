@@ -1,0 +1,748 @@
+--- a/PanoTrio.ino	2026-12-03 05:47:24.121605583 +0000
++++ b/PanoTrio.ino	2026-12-03 05:47:40.824851619 +0000
+@@ -46,7 +46,7 @@
+ #include "pano_ina.h"                                    // optional INA219 motor voltage/current sensor
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.17";
++static const char* const APP_VER  = "3.18";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -159,6 +159,10 @@
+ }
+ static bool     gRelayInit = false;
+ static uint8_t  gDir = 0;                                // 0 forward, 1 reverse
++static bool     gRelayKeepPower = false;                 // 3.18 CoreS3 remote: the 5 V bus stays on (USB host), relay pins stay driven
++// 3.18 CoreS3 remote break-in (pano_remote.h); stubs on the other sticks
++static void rmtY(const uint8_t* v, size_t len); static void rmtInfo(char* o, size_t n); static bool rmtBusy(); static bool rmtActive();
++static void rmtButton(); static void rmtSerial(const char* s);
+ static uint8_t  gOffMin = 10;                            // stick turns off after this many idle minutes (0 = never)
+ static bool     gSave   = true;                          // slower CPU while no motor is running
+ static uint32_t gActiveMs = 0;                           // last activity: motor, button, app
+@@ -1270,15 +1274,16 @@
+   if (gDir) {
+     digitalWrite(RELAY_PIN_A, idle); if (!BTN_ONE_RELAY) digitalWrite(RELAY_PIN_B, idle);
+     pinMode(RELAY_PIN_A, OUTPUT); if (!BTN_ONE_RELAY) pinMode(RELAY_PIN_B, OUTPUT);
+-    M5.Power.setExtOutput(true);
+-    delay(30);                                            // board powered and settled before switching
++    if (!gRelayKeepPower) { M5.Power.setExtOutput(true); delay(30); }   // board powered and settled before switching
+     const int on = gRelayHigh ? HIGH : LOW;
+     digitalWrite(RELAY_PIN_A, on); if (!BTN_ONE_RELAY) digitalWrite(RELAY_PIN_B, on);
+   } else if (gRelayInit) {
+     digitalWrite(RELAY_PIN_A, idle); if (!BTN_ONE_RELAY) digitalWrite(RELAY_PIN_B, idle);
+-    delay(20);
+-    M5.Power.setExtOutput(false);
+-    pinMode(RELAY_PIN_A, INPUT); if (!BTN_ONE_RELAY) pinMode(RELAY_PIN_B, INPUT);
++    if (!gRelayKeepPower) {
++      delay(20);
++      M5.Power.setExtOutput(false);
++      pinMode(RELAY_PIN_A, INPUT); if (!BTN_ONE_RELAY) pinMode(RELAY_PIN_B, INPUT);
++    } else { pinMode(RELAY_PIN_A, OUTPUT); if (!BTN_ONE_RELAY) pinMode(RELAY_PIN_B, OUTPUT); }
+   }
+   gRelayInit = true;
+   if (Serial) Serial.printf("DIR %s\n", gDir ? "reverse" : "forward");
+@@ -1382,13 +1387,13 @@
+   if (lastUsb == 0 || now - lastUsb > 3000) { lastUsb = now ? now : 1; usb = usbPowered(); }
+   const bool dim = gDimS && idle >= (uint32_t)gDimS * 1000u;
+   if (dim != gDimmed) { gDimmed = dim; M5.Display.setBrightness(dim ? (gSbOff ? 0 : (gBright < 20 ? gBright : 20)) : gBright); }
+-  setSlow(gSave && !motorRunning(now) && idle >= 5000);
++  setSlow(gSave && !motorRunning(now) && idle >= 5000 && !rmtActive());   // 3.18: remote mode keeps full speed
+   {                                                      // microphone off while idle and no vibration in the last 3 s
+     const bool pause = gSlow && gMode != MODE_MIC && !(gVibSeenMs && now - gVibSeenMs < 3000);   // 3.12: sound mode keeps listening
+     if (!pause && gMicPause.load()) gMicAskMs = now;
+     gMicPause.store(pause);
+   }
+-  if (gOffMin && !usb) {                                 // never on USB; with the phone app connected after 20 min (or the set time if longer)
++  if (gOffMin && !usb && !rmtActive()) {                                 // never on USB; with the phone app connected after 20 min (or the set time if longer)
+     const uint32_t offMs = (uint32_t)(appConn() && gOffMin < 20 ? 20 : gOffMin) * 60000u;
+     if (idle >= offMs) { if (Serial) Serial.printf("AUTO OFF\n"); powerOffNow(); gActiveMs = millis(); }
+     else if (idle + 10000 >= offMs) {                    // last 10 s: warn on the status bar
+@@ -1462,6 +1467,8 @@
+     } else if (len >= 5 && v[0] == 'W') {          // search window: 'W', lo Hz u16 LE, hi Hz u16 LE (0 0 = none)
+       gWinInLo = (uint16_t)((uint8_t)v[1] | ((uint8_t)v[2] << 8)); gWinInHi = (uint16_t)((uint8_t)v[3] | ((uint8_t)v[4] << 8));
+       gWinPending = true;
++    } else if (len >= 3 && v[0] == 'Y') {          // 3.18 CoreS3 remote: Wi-Fi + phone key in pieces ('Y', piece, total, 16 bytes)
++      rmtY(v, len);
+     } else if (len >= 4 && v[0] == 'P') {          // setting: 'P', id, value (16 bit)
+       gSetId = (uint8_t)v[1]; gSetVal = (uint8_t)v[2] | ((uint8_t)v[3] << 8); gSetPending = true;
+     } else if (len >= 2) bleCmd = ((uint8_t)v[0] << 8) | (uint8_t)v[1];
+@@ -1504,10 +1511,11 @@
+   if (PANO_BTN) snprintf(btn, sizeof(btn), ";SBTN=1;BTN=%u.%u", (unsigned)gBtnSeq, (unsigned)gBtnKind);
+   char win[32];                                          // WIN=1: 'W' supported; WL=lo-hi while a window is set; WX=1 after it cleared itself
+   snprintf(win, sizeof(win), ";WIN=1%s%s%s", winOn() ? ";WL=" : "", winOn() ? rangeName() : "", gWinAuto ? ";WX=1" : "");
+-  char s[400];
+-  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
++  char rm[48] = ""; rmtInfo(rm, sizeof(rm));
++  char s[448];
++  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
+                         gBright, VIB_MIN_MG, (unsigned long)(gWaitMs / 100), gHotHz, gDimS, gOffMin, (int)gSave, (int)gSbOff, gBatt, (int)usb, (int)(gLockKey != 0), (int)gUnlocked, gRvkLv, (int)gDir, (int)gRelayHigh, (int)gClk, (int)gClk12, (int)gClkBat, gClkBr, gMicAmp * 10.0f, (int)ina::present(),
+-                        gBname[0] ? ";BNM=" : "", gBname, btn, win, hw);
++                        gBname[0] ? ";BNM=" : "", gBname, btn, win, hw, rm);
+   if (len >= (int)sizeof(s) && Serial) Serial.printf("INFO cut (%d)\n", len);
+   if (gInfoPrint && Serial) { gInfoPrint = false; Serial.printf("INFO %s (%u bytes)\n", s, (unsigned)strlen(s)); }
+   bleInfo->setValue((uint8_t*)s, strlen(s));
+@@ -1605,7 +1613,7 @@
+     if (kind == 'R' && val < 3 && val != gRange) applyRange((PanoRange)val);
+     if (kind == 'O' && val == 1) { if (Serial) Serial.printf("POWER OFF (app)\n"); powerOffNow(); }   // app: switch the stick off
+     if (kind == 'X') { applyMode(gMode); clearMax("app reset"); }   // app: reset measuring (clears the held result and MAX)
+-    if (kind == 'D' && val < 2 && gActivated) applyDir(val);   // app: motor direction relay (0 forward, 1 reverse)
++    if (kind == 'D' && val < 2 && gActivated) { if (rmtBusy()) { if (Serial) Serial.printf("DIR ignored (remote run)\n"); } else applyDir(val); }   // app: motor direction relay (0 forward, 1 reverse)
+     }
+   }
+   if (gSetPending.exchange(false)) {                       // app: settings (only when not locked out)
+@@ -1635,6 +1643,7 @@
+   if (gWinPending.exchange(false)) {                       // app: search window (activated stick, unlocked connection)
+     const int lo = gWinInLo, hi = gWinInHi;
+     if (!gActivated || !gUnlocked) { if (Serial) Serial.printf("WIN ignored (%s)\n", gActivated ? "locked" : "not activated"); }
++    else if (rmtBusy()) { if (Serial) Serial.printf("WIN ignored (remote run)\n"); }
+     else { markActive(); setWindow(lo, hi, "app"); }
+   }
+   static uint32_t last = 0;
+@@ -1934,6 +1943,7 @@
+                                                                  (unsigned long)micHead.load(), (int)micOn.load(), (unsigned long)accHead.load(),
+                                                                  (unsigned long)imuOverruns.load(), (unsigned long)imuErrors.load(), (int)gSlow, (unsigned long)imuLate.load(), (unsigned long)imuMaxUs.load());
+       else if (strncmp(line, "ACT ", 4) == 0) tryActivateText(line + 4);
++      else if (strncmp(line, "RM", 2) == 0 && (line[2] == 0 || line[2] == ' ')) rmtSerial(line);   // 3.18 remote (CoreS3)
+       else if (strncmp(line, "DIR ", 4) == 0) { if (gActivated) applyDir(numAtoi(line + 4) != 0); }
+       else if (strncmp(line, "NAME", 4) == 0 && (line[4] == 0 || line[4] == ' ') && !gNamePending.load()) {   // NAME [text]: Bluetooth name like 'N'
+         strncpy(gNameIn, line[4] ? line + 5 : "", 17); gNameIn[17] = 0; gNameSerial = true; gNamePending = true;
+@@ -2018,6 +2028,7 @@
+   if (lv == 0) { armed = true; return; }
+   if (!armed) return;
+   armed = false;
++  if (rmtBusy()) { rmtButton(); return; }              // 3.18: a station button stops a remote break-in
+   gBtnSeq++; gBtnKind = (uint8_t)lv;
+   markActive(); if (gDimmed) { gDimmed = false; M5.Display.setBrightness(gBright); }
+   if (!bleConn) showBanner("CONNECT APP", 0xC800, 1500);
+@@ -2104,6 +2115,28 @@
+   M5.Display.drawString(text, 8, 34 + row * 18);
+ }
+ 
++// ============================================================================ remote break-in (3.18, CoreS3 only)
++#if PANO_C3
++#include "pano_remote.h"
++static void rmtY(const uint8_t* v, size_t len) { rmt::onY(v, len); }
++static void rmtInfo(char* o, size_t n) { rmt::info(o, n); }
++static bool rmtBusy() { return rmt::busy(); }
++static bool rmtActive() { return rmt::active(); }
++static void rmtButton() { rmt::stationButton(); }
++static void rmtSerial(const char* s) { rmt::serialLine(s); }
++static void rmtSetup() { rmt::setup(); }
++static void rmtLoop(uint32_t now) { rmt::loop(now); }
++#else
++static void rmtY(const uint8_t*, size_t) {}
++static void rmtInfo(char* o, size_t n) { if (n) o[0] = 0; }
++static bool rmtBusy() { return false; }
++static bool rmtActive() { return false; }
++static void rmtButton() {}
++static void rmtSerial(const char*) {}
++static void rmtSetup() {}
++static void rmtLoop(uint32_t) {}
++#endif
++
+ void setup() {
+ #if PANO_P2
+   setCpuFrequencyMhz(160);         // Plus2: fixed 160 MHz from the start, never changed while running
+@@ -2182,6 +2215,7 @@
+   setBig(false, 0, TFT_WHITE); clearVib(); clearMic(); setStatus("", TFT_DARKGREY);
+   gRedrawAll = true;
+   markActive();
++  rmtSetup();                                            // 3.18 CoreS3 remote (Wi-Fi, DPS over USB)
+ }
+ 
+ void loop() {
+@@ -2210,6 +2244,7 @@
+   ina::step(now);                                          // motor voltage/current sensor (if one is plugged in)
+   { static bool inaWas = false; if (ina::present() != inaWas) { inaWas = ina::present(); bleUpdateInfo(true); } }
+   bleService(now);
++  rmtLoop(now);                                            // 3.18 CoreS3 remote break-in
+   {                                                        // notice when the phone connects / disconnects
+     static bool lastConn = false;
+     if (bleConn != lastConn) {
+--- /dev/null	2026-12-02 23:15:05.654343006 +0000
++++ b/pano_remote.h	2026-12-03 05:58:51.536857312 +0000
+@@ -0,0 +1,583 @@
++// pano_remote.h - CoreS3 only (3.18): remote break-in (원격 길들이기).
++//
++// The CoreS3 joins the home Wi-Fi, drives the DPS-150 itself through its USB-C port (USB host, CDC-ACM, the same
++// cable the phone uses) and the direction relay on Port A, measures the pano with its own sensors, and runs the
++// break-in program on its own. The phone talks to it from anywhere through the usage worker (/rc/*):
++//   CoreS3 -> POST /rc/dev  {id, ds, kh?, ack, st}   every 3 s while a phone watches, else every 20 s
++//            <- text lines   "N <n>" + "C <command>" (a new command), "F <seconds>" (next poll), "K 1" (key stored)
++//   phone  -> POST /rc/get {id, k}  status,   POST /rc/cmd {id, k, c}  "S <program>" start / "X" stop
++// ds = this device's own secret (made here once, never leaves except to the worker; the worker keeps its hash and
++// refuses another ds for the same ID). k = the phone's key: the app makes it and gives it to the CoreS3 over an
++// unlocked Bluetooth connection of an activated stick ('Y' pieces, with the Wi-Fi name and password); the CoreS3
++// sends only its hash (kh) to the worker. The key itself is never sent by the device.
++//
++// USB-C: in remote mode the CoreS3 puts 5 V out on its USB-C (M5.Power.setUsbOutput) and is the USB host, so only
++// the DPS may be plugged in there. When a computer is on the USB-C at start (USB-Serial-JTAG sees it), remote mode
++// keeps its hands off the port (Wi-Fi still works, no DPS). The CoreS3 itself is then powered from the DinBase /
++// Grove 5 V (bus input) or its battery.
++#pragma once
++#include <WiFi.h>
++#include <HTTPClient.h>
++#include <NetworkClientSecure.h>
++#include <usb/usb_host.h>
++#include <mbedtls/sha256.h>
++#include <esp_random.h>
++#include <algorithm>
++
++namespace rmt {
++
++static const char* const URL_DEV = "https://panocheck-usage.panocheck.workers.dev/rc/dev";
++
++// ------------------------------------------------------------------ settings (prefs) and the 'Y' pieces from the app
++static char ssid[33] = "", pass[65] = "", key[33] = "", ds[33] = "", kh[65] = "";
++static bool khNew = false;                                // key changed: send kh until the worker says "K 1"
++static uint8_t yBuf[12 * 16]; static uint16_t yMask = 0; static uint8_t yN = 0;
++static std::atomic<bool> yPending{ false }; static uint8_t yTotal = 0;
++static std::atomic<bool> reWifi{ false };                // settings changed: the network task reconnects
++static bool enabled() { return ssid[0] && key[0]; }
++
++static void hexOf(const uint8_t* b, size_t n, char* out) { static const char hx[] = "0123456789abcdef"; for (size_t i = 0; i < n; ++i) { out[2 * i] = hx[b[i] >> 4]; out[2 * i + 1] = hx[b[i] & 15]; } out[2 * n] = 0; }
++static void makeKh() {
++  char m[64]; snprintf(m, sizeof(m), "PanoCheck|rc|%s", key);
++  uint8_t h[32]; mbedtls_sha256((const uint8_t*)m, strlen(m), h, 0); hexOf(h, 32, kh);
++}
++static void load() {
++  prefs.getString("rssid", ssid, sizeof(ssid)); prefs.getString("rpass", pass, sizeof(pass)); prefs.getString("rkey", key, sizeof(key));
++  prefs.getString("rds", ds, sizeof(ds));
++  if (strlen(ds) != 32) { uint8_t r[16]; esp_fill_random(r, 16); hexOf(r, 16, ds); prefs.putString("rds", ds); }
++  khNew = prefs.getBool("rkn", false);
++  if (key[0]) makeKh();
++}
++// 'Y', piece, total, up to 16 bytes   (total 0 = forget Wi-Fi and key)
++static void onY(const uint8_t* v, size_t len) {
++  if (len < 3) return;
++  const uint8_t i = v[1], n = v[2];
++  if (n == 0) { yTotal = 0; yPending = true; return; }
++  if (n > 12 || i >= n) return;
++  if (i == 0) { yMask = 0; memset(yBuf, 0, sizeof(yBuf)); }
++  const size_t k = len - 3 > 16 ? 16 : len - 3;
++  memcpy(yBuf + i * 16, v + 3, k);
++  yMask |= (uint16_t)(1u << i); yN = n;
++  if (yMask == (uint16_t)((1u << n) - 1)) { yTotal = n; yPending = true; }
++}
++static void bannerY(const char* t, uint16_t c) { showBanner(t, c, 3000); }
++static void applyY() {                                    // in loop(): "ssid \x1f pass \x1f key"
++  if (!gActivated || !gUnlocked) { if (Serial) Serial.printf("RM ignored (%s)\n", gActivated ? "locked" : "not activated"); return; }
++  if (yTotal == 0) {
++    ssid[0] = pass[0] = key[0] = kh[0] = 0;
++    prefs.remove("rssid"); prefs.remove("rpass"); prefs.remove("rkey"); prefs.putBool("rkn", false); khNew = false;
++    bannerY("REMOTE OFF", 0xC800); if (Serial) Serial.printf("RM off\n");
++    bleUpdateInfo(true); return;
++  }
++  char t[12 * 16 + 1]; memcpy(t, yBuf, sizeof(yBuf)); t[sizeof(t) - 1] = 0;
++  char* a = t; char* b = strchr(a, 0x1f); if (!b) return; *b++ = 0;
++  char* c = strchr(b, 0x1f); if (!c) return; *c++ = 0;
++  if (!a[0] || strlen(a) > 32 || strlen(b) > 64 || strlen(c) != 32) { if (Serial) Serial.printf("RM bad\n"); return; }
++  for (const char* p = c; *p; ++p) if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f'))) return;
++  strcpy(ssid, a); strcpy(pass, b);
++  const bool kc = strcmp(key, c) != 0; strcpy(key, c); makeKh();
++  prefs.putString("rssid", ssid); prefs.putString("rpass", pass); prefs.putString("rkey", key);
++  if (kc) { khNew = true; prefs.putBool("rkn", true); }
++  bannerY("REMOTE SET", TFT_BLUE); if (Serial) Serial.printf("RM set ssid=%s\n", ssid);
++  reWifi = true;
++  bleUpdateInfo(true);
++}
++
++// ------------------------------------------------------------------ DPS-150 over USB (host, CDC-ACM)
++// Protocol (same as the app, from cho45/fnirsi-dps-150): to device F1 cmd reg len data sum, from device F0 A1 reg len data sum.
++namespace dps {
++static const uint8_t R_V = 193, R_I = 194, R_METER = 216, R_OUT = 219, R_MODEL = 222, R_ALL = 255, R_OVP = 209, R_OCP = 210;
++struct St { float vin, vset, iset, v, i, p, temp, ovp, ocp; bool on, cc; uint8_t prot; char model[24]; uint32_t t; };
++static St st; static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
++static std::atomic<bool> host{ false };                  // USB host running (5 V on USB-C)
++static std::atomic<bool> isOpen{ false };                  // a serial device is open and claimed
++static std::atomic<bool> pcSeen{ false };                // a computer was on USB-C at start: hands off
++static usb_host_client_handle_t client = nullptr;
++static usb_device_handle_t dev = nullptr;
++static usb_transfer_t *xIn = nullptr, *xOut = nullptr, *xCtl = nullptr;
++static uint8_t epIn = 0, epOut = 0, ifData = 0, ifCtl = 0xFF; static uint16_t mpsIn = 64;
++static std::atomic<int> newAddr{ -1 }; static std::atomic<bool> gone{ false };
++static volatile bool outBusy = false, ctlBusy = false;
++static QueueHandle_t q = nullptr;                        // frames to write (32 bytes each, [0] = length)
++static uint8_t rx[512]; static size_t rxN = 0;
++static uint32_t openedAt = 0, lastData = 0;
++static uint16_t vid = 0, pid = 0;
++
++static float f32(const uint8_t* p) { float f; memcpy(&f, p, 4); return f; }
++static void parse(uint8_t reg, const uint8_t* d, uint8_t n) {
++  portENTER_CRITICAL(&mux);
++  if (reg == 195 && n >= 12) { st.v = f32(d); st.i = f32(d + 4); st.p = f32(d + 8); }
++  else if (reg == 192 && n >= 4) st.vin = f32(d);
++  else if (reg == 196 && n >= 4) st.temp = f32(d);
++  else if (reg == R_OUT && n >= 1) st.on = d[0] == 1;
++  else if (reg == 220 && n >= 1) st.prot = d[0];
++  else if (reg == 221 && n >= 1) st.cc = d[0] == 0;
++  else if (reg == R_MODEL) { const size_t k = n < sizeof(st.model) - 1 ? n : sizeof(st.model) - 1; memcpy(st.model, d, k); st.model[k] = 0; }
++  else if (reg == R_ALL && n >= 110) {
++    st.vin = f32(d); st.vset = f32(d + 4); st.iset = f32(d + 8); st.v = f32(d + 12); st.i = f32(d + 16); st.p = f32(d + 20); st.temp = f32(d + 24);
++    st.ovp = f32(d + 76); st.ocp = f32(d + 80); st.on = d[107] == 1; st.prot = d[108]; st.cc = d[109] == 0;
++  }
++  st.t = millis(); lastData = st.t;
++  portEXIT_CRITICAL(&mux);
++}
++static void onBytes(const uint8_t* b, size_t n) {
++  if (rxN + n > sizeof(rx)) rxN = 0;
++  memcpy(rx + rxN, b, n); rxN += n;
++  size_t i = 0;
++  while (i + 4 < rxN) {
++    if (rx[i] != 0xF0 || rx[i + 1] != 0xA1) { i++; continue; }
++    const uint8_t reg = rx[i + 2], len = rx[i + 3];
++    if (i + 4 + len >= rxN) break;
++    unsigned s = reg + len; for (int j = 0; j < len; ++j) s += rx[i + 4 + j];
++    if ((s & 255) == rx[i + 4 + len]) { parse(reg, rx + i + 4, len); i += 5 + len; } else i++;
++  }
++  memmove(rx, rx + i, rxN - i); rxN -= i;
++}
++static St get() { portENTER_CRITICAL(&mux); St s = st; portEXIT_CRITICAL(&mux); return s; }
++static bool ready() { return isOpen && st.t && millis() - st.t < 4000; }
++static void send(uint8_t cmd, uint8_t reg, const uint8_t* d, uint8_t n) {
++  if (!q || !isOpen) return;
++  uint8_t f[32]; f[0] = (uint8_t)(n + 5); f[1] = 0xF1; f[2] = cmd; f[3] = reg; f[4] = n;
++  unsigned s = reg + n; for (int j = 0; j < n; ++j) { f[5 + j] = d[j]; s += d[j]; }
++  f[5 + n] = (uint8_t)(s & 255);
++  xQueueSend(q, f, pdMS_TO_TICKS(200));
++}
++static void setF(uint8_t reg, float v) { uint8_t b[4]; memcpy(b, &v, 4); send(0xB1, reg, b, 4); }
++static void setB(uint8_t reg, uint8_t v) { send(0xB1, reg, &v, 1); }
++static void ask(uint8_t reg) { uint8_t z = 0; send(0xA1, reg, &z, 1); }
++static void setV(float v) { if (v > 12.0f) v = 12.0f; if (v < 0) v = 0; setF(R_V, v); }
++static void setI(float a) { if (a > 5.0f) a = 5.0f; setF(R_I, a); }
++static void out(bool on) { setB(R_OUT, on ? 1 : 0); portENTER_CRITICAL(&mux); st.on = on; portEXIT_CRITICAL(&mux); }
++
++static void cbIn(usb_transfer_t* t) {
++  if (t->status == USB_TRANSFER_STATUS_COMPLETED && t->actual_num_bytes) onBytes(t->data_buffer, t->actual_num_bytes);
++  if (isOpen && t->status != USB_TRANSFER_STATUS_NO_DEVICE && t->status != USB_TRANSFER_STATUS_CANCELED) {
++    if (t->status == USB_TRANSFER_STATUS_STALL) usb_host_endpoint_clear(dev, epIn);
++    t->num_bytes = mpsIn; usb_host_transfer_submit(t);
++  }
++}
++static void cbOut(usb_transfer_t*) { outBusy = false; }
++static void cbCtl(usb_transfer_t*) { ctlBusy = false; }
++static void clientCb(const usb_host_client_event_msg_t* m, void*) {
++  if (m->event == USB_HOST_CLIENT_EVENT_NEW_DEV) newAddr = m->new_dev.address;
++  else if (m->event == USB_HOST_CLIENT_EVENT_DEV_GONE) gone = true;
++}
++static bool ctl(uint8_t bmReq, uint8_t req, uint16_t val, uint16_t idx, const uint8_t* data, uint16_t n) {
++  usb_setup_packet_t* s = (usb_setup_packet_t*)xCtl->data_buffer;
++  s->bmRequestType = bmReq; s->bRequest = req; s->wValue = val; s->wIndex = idx; s->wLength = n;
++  if (n) memcpy(xCtl->data_buffer + 8, data, n);
++  xCtl->num_bytes = 8 + n; xCtl->device_handle = dev; xCtl->bEndpointAddress = 0; xCtl->callback = cbCtl; xCtl->timeout_ms = 1000;
++  ctlBusy = true;
++  if (usb_host_transfer_submit_control(client, xCtl) != ESP_OK) { ctlBusy = false; return false; }
++  const uint32_t t0 = millis();
++  while (ctlBusy && millis() - t0 < 1500) usb_host_client_handle_events(client, pdMS_TO_TICKS(10));
++  return !ctlBusy;
++}
++static void closeDev() {
++  const bool was = isOpen; isOpen = false;
++  if (dev) {
++    if (epIn) usb_host_endpoint_halt(dev, epIn), usb_host_endpoint_flush(dev, epIn);
++    for (int k = 0; k < 20; ++k) usb_host_client_handle_events(client, pdMS_TO_TICKS(5));
++    usb_host_interface_release(client, dev, ifData);
++    usb_host_device_close(client, dev); dev = nullptr;
++  }
++  portENTER_CRITICAL(&mux); st.t = 0; portEXIT_CRITICAL(&mux);
++  if (was && Serial) Serial.printf("DPS closed\n");
++}
++static bool openDev(uint8_t addr) {
++  if (usb_host_device_open(client, addr, &dev) != ESP_OK) { dev = nullptr; return false; }
++  const usb_device_desc_t* dd = nullptr; usb_host_get_device_descriptor(dev, &dd);
++  vid = dd ? dd->idVendor : 0; pid = dd ? dd->idProduct : 0;
++  const usb_config_desc_t* cd = nullptr;
++  if (usb_host_get_active_config_descriptor(dev, &cd) != ESP_OK || !cd) { usb_host_device_close(client, dev); dev = nullptr; return false; }
++  const uint8_t* p = (const uint8_t*)cd; const int total = cd->wTotalLength;
++  int curIf = -1, curCls = -1; epIn = epOut = 0; ifCtl = 0xFF; int dataIf = -1;
++  for (int o = 0; o + 2 <= total && p[o]; o += p[o]) {
++    const uint8_t L = p[o], T = p[o + 1];
++    if (T == 0x04 && L >= 9) { curIf = p[o + 2]; curCls = p[o + 5]; if (curCls == 0x02 && ifCtl == 0xFF) ifCtl = (uint8_t)curIf; }
++    else if (T == 0x05 && L >= 7 && (p[o + 3] & 3) == 2 && (curCls == 0x0A || (curCls == 0xFF && dataIf < 0) || dataIf == curIf)) {
++      if (dataIf < 0 || dataIf == curIf) {
++        dataIf = curIf;
++        if (p[o + 2] & 0x80) { epIn = p[o + 2]; mpsIn = (uint16_t)(p[o + 4] | (p[o + 5] << 8)); } else epOut = p[o + 2];
++      }
++    }
++  }
++  if (dataIf < 0 || !epIn || !epOut) { if (Serial) Serial.printf("DPS? %04x:%04x not serial\n", vid, pid); usb_host_device_close(client, dev); dev = nullptr; return false; }
++  ifData = (uint8_t)dataIf;
++  if (usb_host_interface_claim(client, dev, ifData, 0) != ESP_OK) { usb_host_device_close(client, dev); dev = nullptr; return false; }
++  const uint8_t lc[7] = { 0x00, 0xC2, 0x01, 0x00, 0, 0, 8 };   // 115200 8N1
++  const uint16_t idx = ifCtl != 0xFF ? ifCtl : ifData;
++  ctl(0x21, 0x20, 0, idx, lc, 7);
++  ctl(0x21, 0x22, 3, idx, nullptr, 0);                   // DTR + RTS
++  if (mpsIn > 64 || mpsIn == 0) mpsIn = 64;
++  xIn->device_handle = dev; xIn->bEndpointAddress = epIn; xIn->callback = cbIn; xIn->num_bytes = mpsIn; xIn->timeout_ms = 0;
++  xOut->device_handle = dev; xOut->bEndpointAddress = epOut; xOut->callback = cbOut; xOut->timeout_ms = 1000;
++  rxN = 0; isOpen = true; openedAt = millis();
++  usb_host_transfer_submit(xIn);
++  if (Serial) Serial.printf("DPS open %04x:%04x if%u in%02x out%02x\n", vid, pid, ifData, epIn, epOut);
++  return true;
++}
++static void hello() {                                     // like the app's dpsConnect
++  uint8_t one = 1, five = 5;
++  send(0xC1, 0, &one, 1);                                 // start session
++  send(0xB0, 0, &five, 1);                                // 115200
++  ask(R_MODEL); setB(R_METER, 1); ask(R_ALL);
++}
++static void libTask(void*) {
++  for (;;) { uint32_t fl = 0; usb_host_lib_handle_events(portMAX_DELAY, &fl); if (fl & USB_HOST_LIB_EVENT_FLAGS_NO_CLIENTS) usb_host_device_free_all(); }
++}
++static void task(void*) {
++  usb_host_client_config_t cc = {}; cc.is_synchronous = false; cc.max_num_event_msg = 5; cc.async.client_event_callback = clientCb; cc.async.callback_arg = nullptr;
++  usb_host_client_register(&cc, &client);
++  usb_host_transfer_alloc(64, 0, &xIn); usb_host_transfer_alloc(64, 0, &xOut); usb_host_transfer_alloc(64, 0, &xCtl);
++  uint32_t lastPoll = 0, lastHello = 0;
++  for (;;) {
++    usb_host_client_handle_events(client, pdMS_TO_TICKS(10));
++    if (gone.exchange(false)) closeDev();
++    const int a = newAddr.exchange(-1);
++    if (a >= 0 && !isOpen) { if (openDev((uint8_t)a)) { lastHello = 0; } }
++    if (!isOpen) { uint8_t f[32]; while (q && xQueueReceive(q, f, 0) == pdTRUE) {} continue; }
++    const uint32_t now = millis();
++    if (lastHello == 0 || (now - lastData > 6000 && now - lastHello > 6000)) { lastHello = now ? now : 1; hello(); }
++    if (now - lastPoll >= 1000) { lastPoll = now; uint8_t z = 0; uint8_t f[8] = { 6, 0xF1, 0xA1, R_ALL, 1, z, (uint8_t)((R_ALL + 1) & 255) }; if (uxQueueMessagesWaiting(q) < 4) xQueueSend(q, f, 0); }
++    if (!outBusy) {
++      uint8_t f[32];
++      if (xQueueReceive(q, f, 0) == pdTRUE) {
++        memcpy(xOut->data_buffer, f + 1, f[0]); xOut->num_bytes = f[0];
++        outBusy = true;
++        if (usb_host_transfer_submit(xOut) != ESP_OK) outBusy = false;
++        const uint32_t t0 = millis();
++        while (outBusy && millis() - t0 < 1500) usb_host_client_handle_events(client, pdMS_TO_TICKS(5));
++        if (outBusy) { outBusy = false; if (Serial) Serial.printf("DPS write timeout\n"); }
++        vTaskDelay(pdMS_TO_TICKS(40));                    // the supply needs a small gap between frames
++      }
++    }
++  }
++}
++static bool begin(bool extBus) {
++  if (host) return true;
++  if (!q) q = xQueueCreate(24, 32);
++  if (!extBus) M5.Power.setExtOutput(true);               // battery only: the boost feeds the relay board too
++  M5.Power.setUsbOutput(true);                            // (M5Unified 0.2.x: returns nothing)
++  usb_host_config_t hc = {}; hc.skip_phy_setup = false; hc.intr_flags = ESP_INTR_FLAG_LEVEL1;
++  if (usb_host_install(&hc) != ESP_OK) { if (Serial) Serial.printf("USB host failed\n"); return false; }
++  xTaskCreatePinnedToCore(libTask, "usbl", 3072, nullptr, 4, nullptr, 0);
++  xTaskCreatePinnedToCore(task, "dps", 4096, nullptr, 3, nullptr, 0);
++  host = true;
++  return true;
++}
++}  // namespace dps
++
++// ------------------------------------------------------------------ live pano (written by loop(), read by the engine)
++static volatile float liveHz = 0; static volatile bool liveHold = false; static volatile uint32_t liveAt = 0;
++// requests to loop() (relay, window, range must change on the main loop)
++static std::atomic<int> reqDir{ -1 }, reqRange{ -1 }; static std::atomic<bool> reqWinClear{ false };
++
++// ------------------------------------------------------------------ break-in engine (port of the app's breakStart / breakEnter / breakTick / breakCheck)
++struct Stage { float v; uint16_t sec; uint8_t dir; uint16_t cool; };   // dir 0 forward, 1 reverse, 2 alternate per cycle
++struct Prog { float amp, chk, target; bool tgtOn; uint16_t rep, rest; uint8_t ns; Stage st[10]; };
++struct Step { bool hold; float v; uint16_t s; uint8_t d; uint8_t g; };
++static Prog prog; static Step steps[20]; static int nSteps = 0;
++static char progTxt[420] = "";
++static std::atomic<bool> running{ false }, stopReq{ false }, startReq{ false };
++static volatile uint8_t phase = 0;                        // 0 idle 1 run 2 cool 3 check 4 rest 5 prepare
++static volatile int si = -1, kCyc = 0; static volatile uint32_t phaseEnd = 0, t0Run = 0;
++static float lastV = 0; static int curDir = 0;
++static float histHz[60]; static uint16_t histK[60]; static volatile int histN = 0;
++static char msg[120] = ""; static volatile bool msgGood = false; static volatile uint32_t msgAt = 0;
++static float saveOvp = 0, saveOcp = 0; static int rangeWas = -1;
++static const uint32_t MOTOR_STOP_MS = 1000;
++static uint32_t offAt = 0;
++
++static bool parseProg(const char* s) {                    // "a=3;c=3;t=360;o=1;r=20;e=15;s=2,120,0,0|2.5,60,1,30"
++  Prog p = {}; p.amp = 3; p.chk = 3; p.target = 360; p.tgtOn = true; p.rep = 20; p.rest = 15;
++  char b[420]; strncpy(b, s, sizeof(b) - 1); b[sizeof(b) - 1] = 0;
++  char* save = nullptr;
++  for (char* f = strtok_r(b, ";", &save); f; f = strtok_r(nullptr, ";", &save)) {
++    if (f[0] == 0 || f[1] != '=') continue;
++    const char* v = f + 2;
++    switch (f[0]) {
++      case 'a': p.amp = atof(v); break;
++      case 'c': p.chk = atof(v); break;
++      case 't': p.target = atof(v); break;
++      case 'o': p.tgtOn = atoi(v) != 0; break;
++      case 'r': p.rep = (uint16_t)atoi(v); break;
++      case 'e': p.rest = (uint16_t)atoi(v); break;
++      case 's': {
++        char* s2 = nullptr;
++        for (char* g = strtok_r((char*)v, "|", &s2); g && p.ns < 10; g = strtok_r(nullptr, "|", &s2)) {
++          float fv = 0; unsigned sec = 0, d = 0, cool = 0;
++          if (sscanf(g, "%f,%u,%u,%u", &fv, &sec, &d, &cool) >= 3) { p.st[p.ns].v = fv; p.st[p.ns].sec = (uint16_t)sec; p.st[p.ns].dir = (uint8_t)(d > 2 ? 0 : d); p.st[p.ns].cool = (uint16_t)cool; p.ns++; }
++        }
++      } break;
++    }
++  }
++  if (!p.ns || !(p.amp >= 0.1f && p.amp <= 5.0f) || !(p.chk >= 0.5f && p.chk <= 12.0f) || p.rep < 1 || p.rep > 999 || p.rest > 3600) return false;
++  if (p.tgtOn && !(p.target >= 50 && p.target <= 2000)) return false;
++  for (int i = 0; i < p.ns; ++i) if (!(p.st[i].v >= 0.3f && p.st[i].v <= 12.0f) || p.st[i].sec < 1 || p.st[i].sec > 3600 || p.st[i].cool > 3600) return false;
++  prog = p; nSteps = 0;
++  for (int i = 0; i < p.ns; ++i) {
++    steps[nSteps++] = { true, p.st[i].v, p.st[i].sec, p.st[i].dir, (uint8_t)i };
++    if (p.st[i].cool) steps[nSteps++] = { false, 0, p.st[i].cool, 0, (uint8_t)i };
++  }
++  return true;
++}
++static void say(const char* m, bool good) { strncpy(msg, m, sizeof(msg) - 1); msg[sizeof(msg) - 1] = 0; msgGood = good; msgAt = millis(); if (Serial) Serial.printf("RM %s\n", m); }
++static bool alive() { return !stopReq && running; }
++static bool nap(uint32_t ms) {                            // sleep; false when the run must end
++  const uint32_t t0 = millis();
++  while (millis() - t0 < ms) {
++    if (!alive()) return false;
++    if (!dps::ready()) { say("전원공급기 연결이 끊겼어요", false); stopReq = true; return false; }
++    const auto s = dps::get();
++    if (s.prot) { static const char* P[] = { "", "OVP", "OCP", "OPP", "OTP", "LVP", "REP" }; char t[64]; snprintf(t, sizeof(t), "전원공급기 보호 동작: %s", s.prot < 7 ? P[s.prot] : "?"); say(t, false); stopReq = true; return false; }
++    vTaskDelay(pdMS_TO_TICKS(50));
++  }
++  return alive();
++}
++static void outOn(bool on) { if (!on) offAt = millis(); dps::out(on); vTaskDelay(pdMS_TO_TICKS(60)); }
++static bool waitStop() { const uint32_t e = millis() - offAt; return e >= MOTOR_STOP_MS ? alive() : nap(MOTOR_STOP_MS - e); }
++static bool setDir(int d) {                               // relay on the main loop, wait until it is done
++  if (gDir == d) return true;
++  reqDir = d;
++  for (int k = 0; k < 40 && gDir != d; ++k) vTaskDelay(pdMS_TO_TICKS(25));
++  vTaskDelay(pdMS_TO_TICKS(150));
++  return gDir == d;
++}
++static void pushHist(int k, float hz) {
++  if (histN >= 60) { memmove(histHz, histHz + 1, 59 * sizeof(float)); memmove(histK, histK + 1, 59 * sizeof(uint16_t)); histN = 59; }
++  histHz[histN] = hz; histK[histN] = (uint16_t)k; histN = histN + 1;
++}
++static float median(float* a, int n) { float b[8]; for (int i = 0; i < n; ++i) b[i] = a[i]; std::sort(b, b + n); return n % 2 ? b[n / 2] : (b[n / 2 - 1] + b[n / 2]) / 2; }
++
++static bool enter(int i) {
++  const Step& x = steps[i]; si = i;
++  if (!x.hold) { phase = 2; outOn(false); }
++  else {
++    phase = 1;
++    const int d = x.d == 2 ? kCyc % 2 : x.d;
++    const auto s = dps::get();
++    if (gDir != d) { outOn(false); if (!waitStop()) return false; if (!setDir(d)) { say("방향을 바꾸지 못했어요", false); stopReq = true; return false; } }
++    const bool glide = s.on && gDir == d && curDir == d;
++    curDir = d;
++    if (!glide) { dps::setV(x.v); lastV = x.v; }
++    if (!alive()) return false;
++    if (!dps::get().on) outOn(true);
++    if (glide) {                                          // already turning: glide to the new voltage in 1 s (cosine)
++      const float from = lastV; const uint32_t g0 = millis();
++      for (;;) {
++        const float f = fminf(1.0f, (millis() - g0) / 1000.0f);
++        const float v = roundf((from + (x.v - from) * (1 - cosf((float)M_PI * f)) / 2) * 100) / 100;
++        if (fabsf(v - lastV) >= 0.01f) { lastV = v; dps::setV(v); }
++        if (f >= 1) break;
++        if (!nap(100)) return false;
++      }
++      if (fabsf(x.v - lastV) >= 0.01f) { lastV = x.v; dps::setV(x.v); }
++    }
++  }
++  phaseEnd = millis() + (uint32_t)x.s * 1000u;
++  return true;
++}
++static float check() {                                    // end of a cycle: the pano at the check voltage, forward
++  phase = 3;
++  if (gDir == 1 || curDir == 1) {
++    dps::setV(fminf(prog.chk, lastV)); outOn(false); if (!waitStop()) return -1;
++    if (!setDir(0)) return -1;
++    curDir = 0;
++  }
++  dps::setV(prog.chk); lastV = prog.chk; outOn(true);
++  const uint32_t t0 = millis(); phaseEnd = t0 + 12000;
++  float vals[64]; int n = 0; float done = -1;
++  while (millis() - t0 < 12000 && done < 0) {
++    if (!nap(250)) return -1;
++    const uint32_t now = millis();
++    if (now - t0 > 2500 && liveHz > 0 && now - liveAt < 600 && !liveHold) {
++      if (n == 64) { memmove(vals, vals + 1, 63 * sizeof(float)); n = 63; }
++      vals[n++] = liveHz;
++      if (n >= 8) {
++        float mn = 1e9, mx = 0; for (int j = n - 8; j < n; ++j) { mn = fminf(mn, vals[j]); mx = fmaxf(mx, vals[j]); }
++        const float md = median(vals + n - 8, 8);
++        if (mx - mn <= fmaxf(2.0f, md * 0.015f)) done = md;
++      }
++    }
++  }
++  float hz = done >= 0 ? done : n >= 3 ? median(vals + (n > 8 ? n - 8 : 0), n > 8 ? 8 : n) : 0;
++  hz = roundf(hz * 10) / 10;
++  pushHist(kCyc, hz);
++  return hz;
++}
++static void finish() {                                    // like the app's cleanStop
++  dps::out(false); offAt = millis();
++  vTaskDelay(pdMS_TO_TICKS(100));
++  if (saveOvp > 0) { dps::setF(dps::R_OVP, saveOvp); dps::setF(dps::R_OCP, saveOcp); saveOvp = saveOcp = 0; }
++  if (gDir != 0) { vTaskDelay(pdMS_TO_TICKS(MOTOR_STOP_MS)); reqDir = 0; }
++  if (rangeWas >= 0) { reqRange = rangeWas; rangeWas = -1; }
++  phase = 0; si = -1; running = false; stopReq = false;
++}
++static void runTask(void*) {
++  phase = 5; kCyc = 0; histN = 0; curDir = gDir; t0Run = millis();
++  char t[120];
++  do {
++    if (!dps::ready()) { say("전원공급기가 연결돼 있지 않아요", false); break; }
++    say("길들이기 시작", true);
++    outOn(false);
++    dps::setI(prog.amp);
++    float vmax = prog.chk, vmin = prog.chk;
++    for (int i = 0; i < prog.ns; ++i) { vmax = fmaxf(vmax, prog.st[i].v); vmin = fminf(vmin, prog.st[i].v); }
++    const auto s0 = dps::get();                           // the supply's own limits just above what this run uses
++    if (s0.ovp > 0) { saveOvp = s0.ovp; saveOcp = s0.ocp; }
++    dps::setF(dps::R_OVP, fminf(vmax + 0.6f, 12.6f)); dps::setF(dps::R_OCP, fminf(prog.amp + 0.5f, 5.2f));
++    reqWinClear = true;
++    if (vmin < 2.0f && gRange != RANGE_WIDE && !winOn()) { rangeWas = gRange; reqRange = RANGE_WIDE; }
++    bool ok = true;
++    while (ok && alive()) {
++      for (int i = 0; i < nSteps && ok; ++i) {
++        if (!enter(i)) { ok = false; break; }
++        while (millis() < phaseEnd) if (!nap(100)) { ok = false; break; }
++      }
++      if (!ok) break;
++      kCyc = kCyc + 1;
++      const float hz = check();
++      if (hz < 0) { ok = false; break; }
++      if (prog.tgtOn && hz >= prog.target) { snprintf(t, sizeof(t), "목표 도달! %d사이클 · %.1f Hz (목표 %.0f)", kCyc, hz, prog.target); say(t, true); break; }
++      if (kCyc >= prog.rep) {
++        if (prog.tgtOn) { float best = 0; for (int j = 0; j < histN; ++j) best = fmaxf(best, histHz[j]); snprintf(t, sizeof(t), "최대 %d사이클을 마쳤어요 · 최고 %.1f Hz (목표 %.0f)", prog.rep, best, prog.target); say(t, false); }
++        else { snprintf(t, sizeof(t), "길들이기 %d회를 마쳤어요%s", prog.rep, ""); if (hz > 0) snprintf(t, sizeof(t), "길들이기 %d회를 마쳤어요 · 마지막 %.1f Hz", prog.rep, hz); say(t, true); }
++        break;
++      }
++      if (prog.rest) { phase = 4; outOn(false); phaseEnd = millis() + prog.rest * 1000u; while (millis() < phaseEnd) if (!nap(250)) { ok = false; break; } }
++    }
++    if (!ok && stopReq && !msg[0]) say("멈췄어요", false);
++  } while (false);
++  finish();
++  vTaskDelete(nullptr);
++}
++static void startRun(const char* p) {
++  if (running) { say("이미 실행 중이에요", false); return; }
++  if (!parseProg(p)) { say("설정 값이 잘못됐어요", false); return; }
++  strncpy(progTxt, p, sizeof(progTxt) - 1); progTxt[sizeof(progTxt) - 1] = 0;
++  msg[0] = 0; stopReq = false; running = true;
++  xTaskCreatePinnedToCore(runTask, "brk", 6144, nullptr, 1, nullptr, 1);
++  showBanner("REMOTE BREAK-IN", TFT_BLUE, 3000);
++}
++static void stopRun(const char* why) { if (running) { stopReq = true; say(why, false); showBanner("REMOTE STOP", 0xC800, 3000); } }
++
++// ------------------------------------------------------------------ status JSON for the worker
++static int jsonStr(char* o, size_t cap, const char* s) {  // "..." with quotes, backslashes and control bytes escaped
++  size_t k = 0; if (cap < 3) return 0; o[k++] = '"';
++  for (; *s && k + 7 < cap; ++s) { const uint8_t c = (uint8_t)*s; if (c == '"' || c == '\\') { o[k++] = '\\'; o[k++] = c; } else if (c < 0x20) { k += snprintf(o + k, cap - k, "\\u%04x", c); } else o[k++] = c; }
++  o[k++] = '"'; o[k] = 0; return (int)k;
++}
++static void status(char* o, size_t cap) {
++  const auto s = dps::get(); const uint32_t now = millis();
++  int k = snprintf(o, cap, "{\"ver\":\"%s\",\"run\":%d,\"ph\":%d,\"si\":%d,\"ns\":%d,\"k\":%d,\"rep\":%d,\"left\":%ld,\"el\":%lu,"
++                   "\"dps\":%d,\"host\":%d,\"pc\":%d,\"on\":%d,\"vo\":%.2f,\"io\":%.3f,\"vs\":%.2f,\"is\":%.2f,\"tmp\":%.1f,\"vin\":%.1f,\"prot\":%d,\"cc\":%d,"
++                   "\"hz\":%.1f,\"hold\":%d,\"dir\":%d,\"up\":%lu,\"rssi\":%d,\"bat\":%d,\"md\":",
++                   APP_VER, (int)running.load(), (int)phase, (int)si, nSteps, (int)kCyc, (int)prog.rep,
++                   running && phaseEnd > now ? (long)((phaseEnd - now + 999) / 1000) : 0L, running ? (unsigned long)((now - t0Run) / 1000) : 0UL,
++                   (int)dps::ready(), (int)dps::host.load(), (int)dps::pcSeen.load(), (int)s.on, s.v, s.i, s.vset, s.iset, s.temp, s.vin, (int)s.prot, (int)s.cc,
++                   (now - liveAt < 1500) ? (float)liveHz : 0.0f, (int)liveHold, (int)gDir, (unsigned long)(now / 1000), (int)WiFi.RSSI(), gBatt);
++  k += jsonStr(o + k, cap - k, s.model);
++  k += snprintf(o + k, cap - k, ",\"msg\":"); k += jsonStr(o + k, cap - k, msg);
++  k += snprintf(o + k, cap - k, ",\"good\":%d,\"msgAgo\":%lu,\"prog\":", (int)msgGood, msgAt ? (unsigned long)((now - msgAt) / 1000) : 0UL);
++  k += jsonStr(o + k, cap - k, progTxt);
++  k += snprintf(o + k, cap - k, ",\"hist\":[");
++  for (int j = 0; j < histN && k + 24 < (int)cap; ++j) k += snprintf(o + k, cap - k, "%s[%u,%.1f]", j ? "," : "", histK[j], histHz[j]);
++  snprintf(o + k, cap - k, "]}");
++}
++
++// ------------------------------------------------------------------ network task (Wi-Fi + the worker)
++static std::atomic<uint8_t> netState{ 0 };                // 0 off 1 Wi-Fi connecting 2 Wi-Fi ok 3 worker ok 4 worker refused
++static uint32_t lastAck = 0;
++static void handleCmd(const char* c) {
++  if (c[0] == 'S' && c[1] == ' ') startRun(c + 2);
++  else if (c[0] == 'X') stopRun("폰에서 멈췄어요");
++}
++static void netTask(void*) {
++  extern const uint8_t x509_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
++  extern const uint8_t x509_crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
++  NetworkClientSecure cli; cli.setCACertBundle(x509_crt_bundle_start, x509_crt_bundle_end - x509_crt_bundle_start);
++  HTTPClient http; http.setReuse(true); http.setTimeout(8000);
++  lastAck = prefs.getUInt("rack", 0);
++  uint32_t every = 20000, last = 0; bool begun = false;
++  static char body[2600], st[2200];
++  for (;;) {
++    vTaskDelay(pdMS_TO_TICKS(200));
++    if (reWifi.exchange(false) && begun) { WiFi.disconnect(); begun = false; }
++    if (!enabled()) { if (begun) { WiFi.disconnect(true); begun = false; } netState = 0; continue; }
++    if (!begun) { WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.begin(ssid, pass); begun = true; netState = 1; last = 0; }
++    if (WiFi.status() != WL_CONNECTED) { netState = 1; continue; }
++    if (netState < 2) netState = 2;
++    const uint32_t now = millis();
++    if (last && now - last < every) continue;
++    last = now ? now : 1;
++    status(st, sizeof(st));
++    snprintf(body, sizeof(body), "{\"id\":\"%s\",\"ds\":\"%s\",\"ack\":%lu%s%s%s,\"st\":%s}", gDevId, ds, (unsigned long)lastAck,
++             khNew ? ",\"kh\":\"" : "", khNew ? kh : "", khNew ? "\"" : "", st);
++    if (!http.begin(cli, URL_DEV)) { continue; }
++    http.addHeader("Content-Type", "text/plain");
++    const int code = http.POST((uint8_t*)body, strlen(body));
++    String r = code > 0 ? http.getString() : String();
++    if (code != 200) http.end();
++    if (code == 403) { netState = 4; every = 60000; if (Serial) Serial.printf("RM worker refused: %s\n", r.c_str()); continue; }
++    if (code != 200) { if (Serial) Serial.printf("RM post %d\n", code); every = 15000; continue; }
++    netState = 3;
++    every = 20000;
++    int n = 0; const char* p = r.c_str();
++    while (*p) {
++      const char* e = strchr(p, '\n'); const size_t L = e ? (size_t)(e - p) : strlen(p);
++      char line[440]; const size_t m = L < sizeof(line) - 1 ? L : sizeof(line) - 1; memcpy(line, p, m); line[m] = 0;
++      if (line[0] == 'N' && line[1] == ' ') n = atoi(line + 2);
++      else if (line[0] == 'C' && line[1] == ' ' && n > (int)lastAck) { handleCmd(line + 2); lastAck = (uint32_t)n; prefs.putUInt("rack", lastAck); last = 0; }
++      else if (line[0] == 'F' && line[1] == ' ') { const int f = atoi(line + 2); if (f >= 2 && f <= 120) every = (uint32_t)f * 1000u; }
++      else if (line[0] == 'K' && line[1] == ' ' && line[2] == '1') { khNew = false; prefs.putBool("rkn", false); }
++      if (!e) break; p = e + 1;
++    }
++  }
++}
++
++// ------------------------------------------------------------------ hooks from the main program
++static std::atomic<int> usbPlan{ 0 };                     // 0 not decided, 1 host, 2 computer seen (hands off)
++static void setup() {
++  load();
++  xTaskCreatePinnedToCore(netTask, "rnet", 10240, nullptr, 1, nullptr, 0);
++}
++static bool active() { return enabled() && (dps::host || running); }   // keep the CoreS3 awake (no auto off, no slow CPU)
++static void loop(uint32_t now) {
++  if (yPending.exchange(false)) applyY();
++  { static uint32_t at = 0; if (now - at >= 100) { at = now;
++      liveHz = (sBig[0] >= '0' && sBig[0] <= '9') ? (float)atof(sBig) : 0.0f; liveHold = strncmp(sStatus, "HOLD", 4) == 0; liveAt = now; } }
++  const int d = reqDir.exchange(-1); if (d >= 0) applyDir(d);
++  const int rg = reqRange.exchange(-1); if (rg >= 0 && rg < 3) applyRange((PanoRange)rg);
++  if (reqWinClear.exchange(false) && winOn()) clearWindow("remote");
++  // USB-C: decide once, 3 s after start (a computer on USB-C shows up as connected USB-Serial-JTAG)
++  if (enabled() && !dps::host && usbPlan == 0 && now > 3000) {
++    if (HWCDC::isPlugged()) { usbPlan = 2; dps::pcSeen = true; showBanner("USB PC: DPS OFF", 0xFA20, 3000); if (Serial) Serial.printf("RM: computer on USB-C, no DPS host\n"); }
++    else {
++      usbPlan = 1;
++      const bool extBus = M5.Power.getVBUSVoltage() > 4300;   // DinBase / Grove 5 V in
++      gRelayKeepPower = true;
++      dps::begin(extBus);
++      if (!extBus) showBanner("NO 5V IN: BATTERY", 0xFA20, 4000);
++    }
++  }
++  { static bool was = false; const bool o = dps::isOpen; if (o != was) { was = o; showBanner(o ? "DPS CONNECTED" : "DPS DISCONNECTED", o ? TFT_BLUE : 0xC800, 2500); if (!o && running) stopRun("전원공급기 USB가 빠졌어요"); } }
++  { static uint8_t was = 0; const uint8_t s = netState; if (s != was) { was = s;
++      if (s == 3) showBanner("REMOTE ONLINE", TFT_BLUE, 2000); else if (s == 4) showBanner("REMOTE: ID TAKEN", 0xC800, 4000); bleUpdateInfo(true); } }
++}
++static void stationButton() { if (running) stopRun("CoreS3 버튼으로 멈췄어요"); }
++static void info(char* o, size_t cap) { snprintf(o, cap, ";RM=1;RMS=%d;RMN=%u;RMR=%d;RMD=%d", enabled() ? 1 : 0, (unsigned)netState.load(), (int)running.load(), (int)dps::ready()); }
++static bool busy() { return running; }
++static void serialLine(const char* s) {                   // RM ssid|pass|key  /  RM OFF  /  RM  (status)  /  RM STOP
++  if (strcmp(s, "RM") == 0) { char b[1800]; status(b, sizeof(b)); if (Serial) Serial.printf("RM ssid=%s net=%u kh=%.8s new=%d\n%s\n", ssid, (unsigned)netState.load(), kh, (int)khNew, b); return; }
++  if (strcmp(s, "RM STOP") == 0) { stopRun("시리얼로 멈췄어요"); return; }
++  if (strncmp(s, "RM RUN ", 7) == 0) { startRun(s + 7); return; }
++  if (strcmp(s, "RM OFF") == 0) { yTotal = 0; const bool u = gUnlocked; gUnlocked = true; applyY(); gUnlocked = u; return; }
++  if (strncmp(s, "RM ", 3) == 0) {
++    char t[160]; strncpy(t, s + 3, sizeof(t) - 1); t[sizeof(t) - 1] = 0;
++    for (char* p = t; *p; ++p) if (*p == '|') *p = 0x1f;
++    memset(yBuf, 0, sizeof(yBuf)); memcpy(yBuf, t, strlen(t)); yTotal = 1;
++    const bool u = gUnlocked; gUnlocked = true; applyY(); gUnlocked = u;
++  }
++}
++}  // namespace rmt

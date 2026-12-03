@@ -609,6 +609,73 @@ async function bkState(env) {                         // 관리 화면: 백업 �
   return await env.DB.prepare('SELECT COUNT(*) AS c, COALESCE(SUM(sz), 0) AS sz, COALESCE(SUM(n), 0) AS n FROM bk').first();
 }
 
+// ---- 원격 길들이기 (CoreS3 3.18): the CoreS3 posts its status and picks up commands; the phone reads / sends with its key.
+// The CoreS3 proves itself with its own secret ds (first one seen for the ID is kept, as a hash: dh). The phone key k is
+// made by the app and given to the CoreS3 over Bluetooth; the CoreS3 sends only kh = sha256('PanoCheck|rc|' + k).
+let rcReady = false;
+async function rcTable(env) {
+  if (rcReady) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS rc (id TEXT PRIMARY KEY, dh TEXT, kh TEXT, st TEXT, st_t INTEGER DEFAULT 0, cmd TEXT, cmd_n INTEGER DEFAULT 0, ack_n INTEGER DEFAULT 0, cmd_t INTEGER DEFAULT 0, watch_t INTEGER DEFAULT 0, made INTEGER)').run();
+  rcReady = true;
+}
+const sha256hex = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const rcTxt = (t, status = 200) => new Response(t, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+async function rcDev(req, env) {                       // from the CoreS3
+  const raw = await req.text(); if (raw.length > 6000) return rcTxt('E big', 413);
+  let b; try { b = JSON.parse(raw); } catch (e) { return rcTxt('E bad', 400); }
+  const id = String(b.id || '').toUpperCase(), ds = String(b.ds || ''), kh = b.kh === undefined ? null : String(b.kh), ack = Math.max(0, Math.min(1e9, +b.ack || 0));
+  if (!/^[0-9A-F]{8}$/.test(id) || !/^[0-9a-f]{32}$/.test(ds) || (kh !== null && !/^[0-9a-f]{64}$/.test(kh))) return rcTxt('E bad', 400);
+  const st = JSON.stringify(b.st || {}); if (st.length > 4000) return rcTxt('E big', 413);
+  await rcTable(env);
+  const dh = await sha256hex('PanoCheck|rcd|' + ds), now = Date.now();
+  let r = await env.DB.prepare('SELECT * FROM rc WHERE id = ?1').bind(id).first();
+  if (!r) {
+    await devCols(env); await rvkTable(env);
+    const sk = await env.DB.prepare('SELECT act, (SELECT COUNT(*) FROM rvk WHERE rvk.id = sticks.id) AS rv FROM sticks WHERE id = ?1').bind(id).first();
+    if (!sk || sk.act === 0 || sk.rv) return rcTxt('E stick', 403);
+    await env.DB.prepare('INSERT INTO rc (id, dh, kh, made) VALUES (?1, ?2, ?3, ?4)').bind(id, dh, kh || '', now).run();
+    r = { id, dh, kh: kh || '', cmd_n: 0, watch_t: 0, cmd: '' };
+  } else if (r.dh !== dh) return rcTxt('E taken', 403);
+  if (kh !== null && kh !== r.kh) { await env.DB.prepare('UPDATE rc SET kh = ?2, cmd = NULL WHERE id = ?1').bind(id, kh).run(); r.cmd = ''; }
+  await env.DB.prepare('UPDATE rc SET st = ?2, st_t = ?3, ack_n = MAX(ack_n, ?4) WHERE id = ?1').bind(id, st, now, ack).run();
+  const lines = [];
+  if (kh !== null) lines.push('K 1');
+  if (r.cmd && r.cmd_n > ack && now - (r.cmd_t || 0) < 10 * 60e3) lines.push('N ' + r.cmd_n, 'C ' + r.cmd);
+  else if (r.cmd_n > ack) lines.push('N ' + r.cmd_n);   // too old: skip it (only the number)
+  lines.push('F ' + (now - (r.watch_t || 0) < 45e3 ? 3 : 20));
+  return rcTxt(lines.join('\n') + '\n');
+}
+async function rcAuth(env, b) {
+  const id = String(b.id || '').toUpperCase(), k = String(b.k || '');
+  if (!/^[0-9A-F]{8}$/.test(id) || !/^[0-9a-f]{32}$/.test(k)) return null;
+  await rcTable(env);
+  const r = await env.DB.prepare('SELECT * FROM rc WHERE id = ?1').bind(id).first();
+  if (!r || !r.kh || r.kh !== await sha256hex('PanoCheck|rc|' + k)) return null;
+  return r;
+}
+async function rcGet(req, env) {                       // from the phone: status
+  let b; try { b = JSON.parse(await req.text()); } catch (e) { return json({ error: 'bad' }, 400); }
+  const r = await rcAuth(env, b); if (!r) return json({ error: 'key' }, 403);
+  const now = Date.now();
+  await env.DB.prepare('UPDATE rc SET watch_t = ?2 WHERE id = ?1').bind(r.id, now).run();
+  let st = null; try { st = JSON.parse(r.st || 'null'); } catch (e) {}
+  return json({ st, t: r.st_t || 0, now, n: r.cmd_n || 0, ack: r.ack_n || 0, cmd: r.cmd || '' });
+}
+async function rcCmd(req, env) {                       // from the phone: "S <program>" start, "X" stop
+  let b; try { b = JSON.parse(await req.text()); } catch (e) { return json({ error: 'bad' }, 400); }
+  const r = await rcAuth(env, b); if (!r) return json({ error: 'key' }, 403);
+  const c = String(b.c || '');
+  if (!(c === 'X' || /^S [0-9a-z=.,;|]{1,400}$/.test(c))) return json({ error: 'bad' }, 400);
+  const now = Date.now();
+  await env.DB.prepare('UPDATE rc SET cmd = ?2, cmd_n = cmd_n + 1, cmd_t = ?3, watch_t = ?3 WHERE id = ?1').bind(r.id, c, now).run();
+  return json({ ok: true, n: (r.cmd_n || 0) + 1 });
+}
+async function rcList(env) {                           // 관리 화면: registered CoreS3s (no keys)
+  await rcTable(env);
+  const r = await env.DB.prepare('SELECT id, st_t, made, watch_t, cmd_n, ack_n, kh != \'\' AS paired FROM rc ORDER BY st_t DESC').all();
+  return json({ rc: r.results || [] });
+}
+
 async function route(req, env, ctx) {
     const url = new URL(req.url), p = url.pathname;
     try {
@@ -630,6 +697,9 @@ async function route(req, env, ctx) {
       if (p === '/bk' && req.method === 'GET') return await bkGet(url, env);
       if (p === '/bk' && req.method === 'POST') return await bkPost(req, env);
       if (p === '/bk/del' && req.method === 'POST') return await bkDel(req, env);
+      if (p === '/rc/dev' && req.method === 'POST') return await rcDev(req, env);
+      if (p === '/rc/get' && req.method === 'POST') return await rcGet(req, env);
+      if (p === '/rc/cmd' && req.method === 'POST') return await rcCmd(req, env);
       if (p === '/admin' || p === '/') return new Response(ADMIN_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' } });
       if (p.startsWith('/api/')) {
         const me = await who(req, env);
@@ -655,6 +725,8 @@ async function route(req, env, ctx) {
         if (p === '/api/rvk' && req.method === 'POST') return await rvkAdd(env, await req.json());
         if (p === '/api/push' && req.method === 'GET') return json(await pushState(env));
         if (p === '/api/bk' && req.method === 'GET') return json(await bkState(env));
+        if (p === '/api/rc' && req.method === 'GET') return await rcList(env);
+        if (p === '/api/rc/del' && req.method === 'POST') { const b = await req.json(); await rcTable(env); await env.DB.prepare('DELETE FROM rc WHERE id = ?1').bind(String(b.id || '').toUpperCase()).run(); return json({ ok: true }); }
         if (p === '/api/push/check' && req.method === 'POST') return json({ sent: await pushCheck(env) });
         if (p === '/api/tg/link' && req.method === 'POST') return await tgLink(env);
         if (p === '/api/tg/test' && req.method === 'POST') return json({ ok: await tgSend(env, '[파노체크] 시험 알림이에요. 잘 왔으면 준비 끝!') });
@@ -682,7 +754,7 @@ export default {
   async fetch(req, env, ctx) {                            // the app's admin screen (jung86.github.io) may read /api/ too, with the password
     const res = await route(req, env, ctx), h = cors(req);
     const pp = new URL(req.url).pathname;
-    if (!h['Access-Control-Allow-Origin'] || !(pp.startsWith('/api/') || pp.startsWith('/push/') || pp === '/rvk' || pp === '/r' || pp === '/r/seen' || pp.startsWith('/rk') || pp.startsWith('/bk'))) return res;
+    if (!h['Access-Control-Allow-Origin'] || !(pp.startsWith('/api/') || pp.startsWith('/push/') || pp === '/rvk' || pp === '/r' || pp === '/r/seen' || pp.startsWith('/rk') || pp.startsWith('/bk') || pp.startsWith('/rc/'))) return res;
     const r = new Response(res.body, res);
     for (const k in h) r.headers.set(k, h[k]);
     return r;
