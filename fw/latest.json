@@ -1,9 +1,9 @@
 {
- "ver": "3.14",
- "size": 1055520,
- "sha256": "d43bd868c45aeae5da34192a8514fc71095472d9785ebd1c6f077cd076290efa",
- "sig": "575plXo7vnH6Cyr2uHg2l-muMXygK169ftz9GFfiBYu1nqZ4Y4_Id08Af97AbVbaiQODXLWWGikkYGvrSugIBg",
+ "ver": "3.15",
+ "size": 1057984,
+ "sha256": "ca97432389830d4bca06f6cb4f84f565e873ee0536c63d4bd183ba38ecd78177",
+ "sig": "4x-W7qCKDc-68dkWMnfsuAJdB7weBWhflZvw7u2mEOkrjHell7qlGf3PtnovAiZCVsDpL_ZeKKpH2i7zibQ0sA",
  "min": "3.13",
- "bin": "fw/PanoCheck-3.14.app.bin",
- "note": "측정 범위가 LOW면 화면 머리줄이 빨강, 버튼으로 범위를 바꾸면 크게 알림"
+ "bin": "fw/PanoCheck-3.15.app.bin",
+ "note": "스틱 버튼 2개(G10: 전원·정역) 지원. 릴레이는 G9 하나로 IN1·IN2를 같이 연결"
 }
