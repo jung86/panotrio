@@ -1,0 +1,54 @@
+--- /tmp/PanoTrio.ino.preTun	2026-12-03 08:28:16.576209271 +0000
++++ PanoTrio.ino	2026-12-03 08:28:16.595396006 +0000
+@@ -1483,6 +1483,14 @@
+ };
+ static void otaNotify(const uint8_t* p, size_t n) { if (bleOta && bleConn) { bleOta->setValue((uint8_t*)p, n); bleOta->notify(); } }
+ static uint16_t bleMtu() { return (bleSrv && bleConn) ? bleSrv->getPeerMTU(bleSrv->getConnId()) : 23; }
++// 3.18 CoreS3: the phone app drives the power supply on USB-C through this characteristic (raw DPS-150 frames both ways)
++#define PANO_DPS_UUID  "7a1e0007-5c1b-4f2e-9d3a-50a0b0c0d0e1"
++static BLECharacteristic* bleDps = nullptr;
++static void rmtDpsIn(const uint8_t* p, size_t n);
++class PanoDpsCb : public BLECharacteristicCallbacks {
++  void onWrite(BLECharacteristic* c) override { auto v = c->getValue(); rmtDpsIn((const uint8_t*)v.c_str(), v.length()); }
++};
++static void dpsNotify(const uint8_t* p, size_t n) { if (bleDps && bleConn) { bleDps->setValue((uint8_t*)p, n); bleDps->notify(); } }
+ 
+ // USB link: one line "\n@<t> <hex>\n" written at once
+ static void linkSend(char t, const uint8_t* p, size_t n) {
+@@ -1562,7 +1570,7 @@
+   BLEDevice::setMTU(517);                               // bigger pieces for the firmware update (phones agree on less)
+   BLEServer* srv = BLEDevice::createServer(); bleSrv = srv;
+   srv->setCallbacks(new PanoServerCb());
+-  BLEService* svc = srv->createService(PANO_SVC_UUID);
++  BLEService* svc = srv->createService(BLEUUID(PANO_SVC_UUID), 30);   // room for 6 characteristics (default 15 handles)
+   bleStat = svc->createCharacteristic(PANO_STAT_UUID, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
+   bleStat->addDescriptor(new BLE2902());
+   bleText = svc->createCharacteristic(PANO_TEXT_UUID, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
+@@ -1574,6 +1582,11 @@
+   bleOta = svc->createCharacteristic(PANO_OTA_UUID, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR | BLECharacteristic::PROPERTY_NOTIFY);
+   bleOta->addDescriptor(new BLE2902());
+   bleOta->setCallbacks(new PanoOtaCb());
++#if PANO_C3
++  bleDps = svc->createCharacteristic(PANO_DPS_UUID, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR | BLECharacteristic::PROPERTY_NOTIFY);
++  bleDps->addDescriptor(new BLE2902());
++  bleDps->setCallbacks(new PanoDpsCb());
++#endif
+   ota::notifyFn = otaNotify;
+   bleUpdateInfo(false);
+   svc->start();
+@@ -2122,6 +2135,7 @@
+ #include "pano_c3ui.h"
+ static void rmtY(const uint8_t* v, size_t len) { rmt::onY(v, len); }
+ static void rmtZ(uint8_t v) { rmt::onZ(v); }
++static void rmtDpsIn(const uint8_t* p, size_t n) { rmt::dpsIn(p, n); }
+ static bool rmtScreen(bool force) { return c3ui::frame(force); }
+ static bool rmtAvail() { return rmt::avail(); }
+ static void rmtInfo(char* o, size_t n) { rmt::info(o, n); }
+@@ -2134,6 +2148,7 @@
+ #else
+ static void rmtY(const uint8_t*, size_t) {}
+ static void rmtZ(uint8_t) {}
++static void rmtDpsIn(const uint8_t*, size_t) {}
+ static bool rmtScreen(bool) { return false; }
+ static bool rmtAvail() { return false; }
+ static void rmtInfo(char* o, size_t n) { if (n) o[0] = 0; }

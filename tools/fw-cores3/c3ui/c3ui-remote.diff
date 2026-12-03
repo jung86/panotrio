@@ -1,0 +1,296 @@
+--- /tmp/pano_remote.h.preC3ui	2026-12-03 07:18:56.074722027 +0000
++++ pano_remote.h	2026-12-03 08:28:16.596344593 +0000
+@@ -23,6 +23,7 @@
+ #include <mbedtls/sha256.h>
+ #include <esp_random.h>
+ #include <algorithm>
++#include <esp_task_wdt.h>
+ 
+ namespace rmt {
+ 
+@@ -102,6 +103,7 @@
+ static uint8_t rx[512]; static size_t rxN = 0;
+ static uint32_t openedAt = 0, lastData = 0;
+ static uint16_t vid = 0, pid = 0;
++static std::atomic<uint8_t> stage{ 0 };                 // for the screen: 0 waiting, 1 device seen, 2 not a serial device, 3 claim failed, 4 open, 5 open but no answer
+ 
+ static float f32(const uint8_t* p) { float f; memcpy(&f, p, 4); return f; }
+ static void parse(uint8_t reg, const uint8_t* d, uint8_t n) {
+@@ -120,7 +122,16 @@
+   st.t = millis(); lastData = st.t;
+   portEXIT_CRITICAL(&mux);
+ }
++// bytes from the supply also go to the phone app while it uses the supply through Bluetooth (rmt::dpsIn), 15 s after its last write
++static uint8_t tun[2048]; static std::atomic<uint16_t> tunH{ 0 }, tunT{ 0 }; static std::atomic<uint32_t> tunAt{ 0 };
++static void tunPut(const uint8_t* b, size_t n) {
++  const uint32_t at = tunAt; if (!at || millis() - at > 15000) return;
++  uint16_t h = tunH; const uint16_t t = tunT;
++  for (size_t i = 0; i < n; ++i) { const uint16_t nx = (uint16_t)((h + 1) & 2047); if (nx == t) break; tun[h] = b[i]; h = nx; }
++  tunH = h;
++}
+ static void onBytes(const uint8_t* b, size_t n) {
++  tunPut(b, n);
+   if (rxN + n > sizeof(rx)) rxN = 0;
+   memcpy(rx + rxN, b, n); rxN += n;
+   size_t i = 0;
+@@ -142,6 +153,7 @@
+   f[5 + n] = (uint8_t)(s & 255);
+   xQueueSend(q, f, pdMS_TO_TICKS(200));
+ }
++static void sendRaw(const uint8_t* d, size_t n) { if (!q || !isOpen || n > 31) return; uint8_t f[32]; f[0] = (uint8_t)n; memcpy(f + 1, d, n); xQueueSend(q, f, pdMS_TO_TICKS(50)); }
+ static void setF(uint8_t reg, float v) { uint8_t b[4]; memcpy(b, &v, 4); send(0xB1, reg, b, 4); }
+ static void setB(uint8_t reg, uint8_t v) { send(0xB1, reg, &v, 1); }
+ static void ask(uint8_t reg) { uint8_t z = 0; send(0xA1, reg, &z, 1); }
+@@ -174,7 +186,7 @@
+   return !ctlBusy;
+ }
+ static void closeDev() {
+-  const bool was = isOpen; isOpen = false;
++  const bool was = isOpen; isOpen = false; stage = 0;
+   if (dev) {
+     if (epIn) usb_host_endpoint_halt(dev, epIn), usb_host_endpoint_flush(dev, epIn);
+     for (int k = 0; k < 20; ++k) usb_host_client_handle_events(client, pdMS_TO_TICKS(5));
+@@ -185,6 +197,7 @@
+   if (was && Serial) Serial.printf("DPS closed\n");
+ }
+ static bool openDev(uint8_t addr) {
++  stage = 1;
+   if (usb_host_device_open(client, addr, &dev) != ESP_OK) { dev = nullptr; return false; }
+   const usb_device_desc_t* dd = nullptr; usb_host_get_device_descriptor(dev, &dd);
+   vid = dd ? dd->idVendor : 0; pid = dd ? dd->idProduct : 0;
+@@ -202,9 +215,9 @@
+       }
+     }
+   }
+-  if (dataIf < 0 || !epIn || !epOut) { if (Serial) Serial.printf("DPS? %04x:%04x not serial\n", vid, pid); usb_host_device_close(client, dev); dev = nullptr; return false; }
++  if (dataIf < 0 || !epIn || !epOut) { stage = 2; if (Serial) Serial.printf("DPS? %04x:%04x not serial\n", vid, pid); usb_host_device_close(client, dev); dev = nullptr; return false; }
+   ifData = (uint8_t)dataIf;
+-  if (usb_host_interface_claim(client, dev, ifData, 0) != ESP_OK) { usb_host_device_close(client, dev); dev = nullptr; return false; }
++  if (usb_host_interface_claim(client, dev, ifData, 0) != ESP_OK) { stage = 3; usb_host_device_close(client, dev); dev = nullptr; return false; }
+   const uint8_t lc[7] = { 0x00, 0xC2, 0x01, 0x00, 0, 0, 8 };   // 115200 8N1
+   const uint16_t idx = ifCtl != 0xFF ? ifCtl : ifData;
+   ctl(0x21, 0x20, 0, idx, lc, 7);
+@@ -212,7 +225,7 @@
+   if (mpsIn > 64 || mpsIn == 0) mpsIn = 64;
+   xIn->device_handle = dev; xIn->bEndpointAddress = epIn; xIn->callback = cbIn; xIn->num_bytes = mpsIn; xIn->timeout_ms = 0;
+   xOut->device_handle = dev; xOut->bEndpointAddress = epOut; xOut->callback = cbOut; xOut->timeout_ms = 1000;
+-  rxN = 0; isOpen = true; openedAt = millis();
++  rxN = 0; isOpen = true; openedAt = millis(); stage = 4;
+   usb_host_transfer_submit(xIn);
+   if (Serial) Serial.printf("DPS open %04x:%04x if%u in%02x out%02x\n", vid, pid, ifData, epIn, epOut);
+   return true;
+@@ -534,6 +547,14 @@
+   scanN = k; scanSt = n < 0 ? 3 : 2; infoDirty = true;
+   if (Serial) Serial.printf("RM scan: %d found, %u kept\n", (int)n, (unsigned)k);
+ }
++static void dpsIn(const uint8_t* p, size_t n) {          // from the phone app (Bluetooth task): one DPS-150 frame
++  if (!gActivated || !gUnlocked || n < 5 || n > 31 || p[0] != 0xF1) return;
++  dps::tunAt = millis() | 1;
++  const uint8_t cmd = p[1];
++  if (cmd == 0xC1 || cmd == 0xB0) return;                 // session start / end, baud: the CoreS3 keeps its own session
++  if (running && cmd != 0xA1) return;                     // a break-in runs on the CoreS3: the app may only read
++  dps::sendRaw(p, n);
++}
+ static void onZ(uint8_t v) {                              // from the main loop (unlocked, activated)
+   if (v == 255) { if (scanSt != 1) { pageSel = -1; reqScan = true; scanSt = 1; } }
+   else if (v == 254) pageSel = -1;
+@@ -591,11 +612,13 @@
+ 
+ // ------------------------------------------------------------------ hooks from the main program
+ static std::atomic<int> usbPlan{ 0 };                     // 0 not decided, 1 host, 2 computer seen (hands off)
++static std::atomic<bool> wantHost{ false };               // the CoreS3 screen asked for the DPS (전원공급기 / 길들이기 opened)
+ static void setup() {
+   load(); presetLoad();
++  { const esp_task_wdt_config_t w = { 5000, 0, true }; esp_task_wdt_reconfigure(&w); }   // stop watching IDLE0: a TLS handshake in rnet (seconds of ECDSA on core 0) starves it and the watchdog rebooted the CoreS3
+   xTaskCreatePinnedToCore(netTask, "rnet", 10240, nullptr, 1, nullptr, 0);
+ }
+-static bool active() { return enabled() && (dps::host || running); }   // keep the CoreS3 awake (no auto off, no slow CPU)
++static bool active() { return dps::host || running; }   // keep the CoreS3 awake (no auto off, no slow CPU)
+ static void loop(uint32_t now) {
+   if (yPending.exchange(false)) applyY();
+   if (infoDirty.exchange(false)) bleUpdateInfo(true);
+@@ -605,7 +628,10 @@
+   const int rg = reqRange.exchange(-1); if (rg >= 0 && rg < 3) applyRange((PanoRange)rg);
+   if (reqWinClear.exchange(false) && winOn()) clearWindow("remote");
+   // USB-C: decide once, 3 s after start (a computer on USB-C shows up as connected USB-Serial-JTAG)
+-  if (enabled() && !dps::host && usbPlan == 0 && now > 3000) {
++  // the computer was taken off USB-C (DPS plugged in instead): decide again after 3 s without it
++  { static uint32_t goneAt = 0;
++    if (usbPlan == 2 && !dps::host) { if (HWCDC::isPlugged()) goneAt = 0; else if (!goneAt) goneAt = now; else if (now - goneAt > 3000) { goneAt = 0; usbPlan = 0; dps::pcSeen = false; if (Serial) Serial.printf("RM: computer gone from USB-C\n"); } } }
++  if (!dps::host && usbPlan == 0 && now > 3000 && (enabled() || wantHost || M5.Power.getVBUSVoltage() > 4300)) {
+     if (HWCDC::isPlugged()) { usbPlan = 2; dps::pcSeen = true; showBanner("USB PC: DPS OFF", 0xFA20, 3000); if (Serial) Serial.printf("RM: computer on USB-C, no DPS host\n"); }
+     else {
+       usbPlan = 1;
+@@ -615,19 +641,18 @@
+       if (!extBus) showBanner("NO 5V IN: BATTERY", 0xFA20, 4000);
+     }
+   }
++  { uint16_t t = dps::tunT; const uint16_t h = dps::tunH;   // supply bytes to the phone app
++    if (t != h) { uint8_t b[180]; const uint16_t mtu = bleMtu(); const size_t mx = mtu > 23 ? (mtu - 3 < 180 ? mtu - 3 : 180) : 20; size_t k = 0;
++      while (t != h && k < mx) { b[k++] = dps::tun[t]; t = (uint16_t)((t + 1) & 2047); }
++      dps::tunT = t; dpsNotify(b, k); } }
++  { static bool was = false; const bool r = dps::ready(); if (r != was) { was = r; bleUpdateInfo(true); } }
+   { static bool was = false; const bool o = dps::isOpen; if (o != was) { was = o; showBanner(o ? "DPS CONNECTED" : "DPS DISCONNECTED", o ? TFT_BLUE : 0xC800, 2500); if (!o && running) stopRun("전원공급기 USB가 빠졌어요"); } }
+   { static uint8_t was = 0; const uint8_t s = netState; if (s != was) { was = s;
+       if (s == 3) showBanner("REMOTE ONLINE", TFT_BLUE, 2000); else if (s == 4) showBanner("REMOTE: ID TAKEN", 0xC800, 4000); bleUpdateInfo(true); } }
+ }
+ 
+-// ------------------------------------------------------------------ CoreS3 station screen (touch)
+-// Shown instead of the stick picture while the remote is set up or the DPS is on USB-C. Tap the top bar to see the
+-// measuring screen; the right touch button (C) there brings this screen back. A run that starts shows it again.
+-static M5Canvas* ui = nullptr;
+-static bool uiHidden = false, uiWas = false;
+-static uint32_t uiArmAt = 0, uiLast = 0, uiNoteAt = 0; static char uiNote[64] = "";
++// ------------------------------------------------------------------ for the CoreS3 screen (pano_c3ui.h)
+ static bool avail() { return enabled() || dps::host; }
+-static void note(const char* t) { strncpy(uiNote, t, sizeof(uiNote) - 1); uiNote[sizeof(uiNote) - 1] = 0; uiNoteAt = millis(); }
+ static void preSummary(const char* p, char* o, size_t n) {   // "2구간 · 최대 3.0V · 목표 360Hz" from a program string
+   static Prog q;
+   if (!parseInto(p, q)) { snprintf(o, n, "-"); return; }
+@@ -635,146 +660,6 @@
+   if (q.tgtOn) snprintf(o, n, "%d구간 %.1fV · %u분 · 목표 %.0fHz", q.ns, vmax, (unsigned)((sec + 59) / 60), q.target);
+   else snprintf(o, n, "%d구간 %.1fV · %u분 · %d회", q.ns, vmax, (unsigned)((sec + 59) / 60), q.rep);
+ }
+-static int uiW = 320, uiH = 240, uiBY = 197;          // screen size and the button row top (set in screen())
+-static void uiButton(int i, const char* t, uint16_t bg, uint16_t fg, bool on) {
+-  const int bw = uiW / 3, x = i * bw;
+-  ui->fillRoundRect(x + 3, uiBY, bw - 6, uiH - uiBY - 3, 6, on ? bg : 0x2104);
+-  ui->setTextColor(on ? fg : 0x6B4D); ui->setTextDatum(middle_center); ui->drawString(t, x + bw / 2, (uiBY + uiH - 3) / 2);
+-}
+-static void uiWrap(const char* s, int x, int y, int maxW, int lineH, int maxLines) {   // Korean text in lines (cut at whole letters)
+-  M5Canvas& c = *ui; c.setTextDatum(top_left);
+-  char line[128];
+-  for (int ln = 0; ln < maxLines && *s; ++ln) {
+-    size_t n = 0, ok = 0;
+-    while (s[n]) {
+-      size_t k = n + 1; while (s[k] && ((uint8_t)s[k] & 0xC0) == 0x80) ++k;   // one UTF-8 letter
+-      if (k >= sizeof(line)) break;
+-      memcpy(line, s, k); line[k] = 0;
+-      if (c.textWidth(line) > maxW) break;
+-      n = k; if (s[n] == ' ' || s[n] == 0) ok = n;
+-    }
+-    if (!s[n]) ok = n; else if (!ok || ln == maxLines - 1) ok = n;   // no space to break at: cut at the letter
+-    memcpy(line, s, ok); line[ok] = 0; c.drawString(line, x, y + ln * lineH);
+-    s += ok; while (*s == ' ') ++s;
+-  }
+-}
+-static void uiDraw() {
+-  M5Canvas& c = *ui; const uint32_t now = millis(); const auto s = dps::get();
+-  const uint16_t OR = 0xFB20, GR = 0x07E0, GY = 0x8C71, DK = 0x2945;
+-  const int W = uiW, H = uiH; const bool tall = H > W;
+-  c.fillSprite(TFT_BLACK);
+-  c.setFont(&fonts::efontKR_16); c.setTextSize(1);
+-  // top bar: title, Wi-Fi, server, DPS
+-  c.setTextColor(TFT_WHITE); c.setTextDatum(middle_left); c.drawString(tall ? "파노체크" : "파노체크 원격", 6, 13);
+-  const uint8_t ns = netState; const int rs = ns >= 2 ? WiFi.RSSI() : -127;
+-  const int bars = ns < 2 ? 0 : rs >= -55 ? 4 : rs >= -67 ? 3 : rs >= -78 ? 2 : 1;
+-  const int wx = W - 152;
+-  for (int b = 0; b < 4; ++b) { const int h = 4 + b * 4; c.fillRect(wx + b * 6, 21 - h, 4, h, b < bars ? TFT_WHITE : DK); }
+-  const uint16_t sc = ns == 3 ? GR : ns == 4 ? TFT_RED : ns >= 1 ? OR : DK;
+-  c.fillCircle(W - 117, 13, 5, sc); c.setFont(&fonts::Font2); c.setTextDatum(middle_left); c.setTextColor(ns == 3 ? TFT_WHITE : GY); c.drawString("NET", W - 109, 13);
+-  const bool dr = dps::ready();
+-  c.fillRoundRect(W - 76, 3, 72, 20, 4, dr ? (s.on ? OR : 0x03E0) : DK);
+-  c.setTextColor(dr ? TFT_WHITE : GY); c.setTextDatum(middle_center); c.drawString(dps::pcSeen ? "PC USB" : dr ? (s.on ? "DPS ON" : "DPS") : "NO DPS", W - 40, 13);
+-  c.drawFastHLine(0, 26, W, DK);
+-  // state line
+-  c.setFont(&fonts::efontKR_16);
+-  static const char* const PH[] = { "대기 중", "길들이기", "쿨링", "파노 측정", "쉬는 중", "준비 중" };
+-  const int ph = running ? (int)phase : 0;
+-  const uint16_t pc = !running ? GY : ph == 1 ? OR : ph == 2 ? 0x45FF : ph == 3 ? 0x07FF : TFT_WHITE;
+-  char t[96];
+-  if (running && ph == 1 && si >= 0) snprintf(t, sizeof(t), "%s %d단계 %s", tall ? "" : PH[1], steps[si].g + 1, steps[si].d == 2 ? (kCyc % 2 ? "역" : "정") : steps[si].d ? "역" : "정");
+-  else snprintf(t, sizeof(t), "%s", PH[ph < 6 ? ph : 0]);
+-  const char* st = t[0] == ' ' ? t + 1 : t;
+-  if (running) c.fillRoundRect(4, 31, c.textWidth(st) + 14, 22, 4, 0x18C3);
+-  c.setTextColor(pc); c.setTextDatum(middle_left); c.drawString(st, 11, 42);
+-  c.setTextDatum(middle_right); c.setTextColor(TFT_WHITE);
+-  if (running) { const int kk = kCyc + (ph == 3 ? 0 : 1) > prog.rep ? prog.rep : kCyc + (ph == 3 ? 0 : 1); snprintf(t, sizeof(t), tall ? "%d/%d회" : "사이클 %d / %d", kk, prog.rep); c.drawString(t, W - 6, 42); }
+-  else { c.setTextColor(GY); c.drawString(gDir ? "방향: 역" : "방향: 정", W - 6, 42); }
+-  // big pano
+-  const bool fresh = liveHz > 0 && now - liveAt < 1500;
+-  const int hzY = tall ? 98 : 88, hzR = W - 50;
+-  c.setFont(&fonts::Font7); c.setTextSize(1); c.setTextDatum(middle_right); c.setTextColor(fresh && !liveHold ? TFT_WHITE : GY);
+-  if (fresh) snprintf(t, sizeof(t), "%.1f", (float)liveHz); else strcpy(t, "---");
+-  c.drawString(t, hzR, hzY);
+-  c.setFont(&fonts::Font4); c.setTextDatum(middle_left); c.setTextColor(GY); c.drawString("Hz", hzR + 6, hzY + 10);
+-  c.setFont(&fonts::efontKR_16); c.setTextDatum(middle_left);
+-  if (running && prog.tgtOn) { snprintf(t, sizeof(t), "목표 %.0fHz", prog.target); c.setTextColor(OR); c.drawString(t, 8, tall ? 64 : 68); }
+-  if (fresh && liveHold) { c.setTextColor(GY); c.setTextDatum(middle_right); c.drawString("멈춤", W - 8, tall ? 64 : 68); }
+-  // three cells: voltage, current, time left
+-  const long left = running && phaseEnd > now ? (long)((phaseEnd - now + 999) / 1000) : -1;
+-  const int cw = W / 3, cy = tall ? 128 : 120;
+-  for (int k = 0; k < 3; ++k) {
+-    const int x = k * cw;
+-    c.drawRoundRect(x + 2, cy, cw - 4, 54, 5, DK);
+-    c.setFont(&fonts::efontKR_16); c.setTextColor(GY); c.setTextDatum(top_center);
+-    c.drawString(k == 0 ? "전압" : k == 1 ? "전류" : tall ? "남은" : "남은 시간", x + cw / 2, cy + 4);
+-    c.setFont(&fonts::Font4); c.setTextColor(TFT_WHITE); c.setTextDatum(top_center);
+-    if (k == 0) { if (dr) snprintf(t, sizeof(t), "%.2fV", s.v); else strcpy(t, "-"); }
+-    else if (k == 1) { if (dr) snprintf(t, sizeof(t), "%.2fA", s.i); else strcpy(t, "-"); if (dr && s.cc) c.setTextColor(OR); }
+-    else { if (left >= 0) snprintf(t, sizeof(t), "%ld:%02ld", left / 60, left % 60); else strcpy(t, "-"); }
+-    if (c.textWidth(t) > cw - 8) c.setFont(&fonts::Font2);
+-    c.drawString(t, x + cw / 2, cy + 25);
+-  }
+-  // message lines: a note from a tap, the run's message, or the chosen preset
+-  c.setFont(&fonts::efontKR_16);
+-  const int my = cy + 60, lines = tall ? (uiBY - my - 2) / 20 : 1;
+-  char pre[80] = "";
+-  if (uiNote[0] && now - uiNoteAt < 4000) { c.setTextColor(OR); uiWrap(uiNote, 6, my, W - 12, 20, lines); }
+-  else if (msg[0] && (running || now - msgAt < 120000)) { c.setTextColor(msgGood ? GR : TFT_RED); uiWrap(msg, 6, my, W - 12, 20, lines); }
+-  else if (nPre) { preSummary(presets[selPre], pre, sizeof(pre)); snprintf(t, sizeof(t), "P%d  %s", selPre + 1, pre); c.setTextColor(TFT_WHITE); uiWrap(t, 6, my, W - 12, 20, lines); }
+-  else { c.setTextColor(GY); uiWrap("폰 앱에서 한 번 시작하면 여기 저장돼요", 6, my, W - 12, 20, lines); }
+-  // buttons
+-  const bool armed = uiArmAt && now - uiArmAt < 3000;
+-  if (running) uiButton(0, "정지", TFT_RED, TFT_WHITE, true);
+-  else uiButton(0, armed ? "한 번 더" : "시작", armed ? OR : 0x03E0, TFT_WHITE, nPre > 0 && dr);
+-  uiButton(1, gDir ? (tall ? "역" : "역방향") : (tall ? "정" : "정방향"), 0x4208, TFT_WHITE, !running);
+-  if (tall) snprintf(t, sizeof(t), nPre ? "P %d/%d" : "P -", selPre + 1, nPre); else snprintf(t, sizeof(t), nPre ? "프리셋 %d/%d" : "프리셋 -", selPre + 1, nPre);
+-  uiButton(2, t, 0x4208, TFT_WHITE, !running && nPre > 1);
+-}
+-static void uiTap(int x, int y) {
+-  const uint32_t now = millis();
+-  if (y < 27) { uiHidden = true; return; }
+-  if (y < uiBY - 2) return;
+-  const int b = x / (uiW / 3);
+-  if (b == 0) {
+-    if (running) { stopRun("CoreS3 화면에서 멈췄어요"); uiArmAt = 0; return; }
+-    if (!nPre) { note("저장된 프리셋이 없어요"); return; }
+-    if (!dps::ready()) { note(dps::pcSeen ? "PC 선을 빼고 전원공급기를 꽂아 주세요" : "전원공급기가 연결돼 있지 않아요"); return; }
+-    if (uiArmAt && now - uiArmAt < 3000) { uiArmAt = 0; char p[420]; strcpy(p, presets[selPre]); startRun(p); }
+-    else uiArmAt = now ? now : 1;
+-  } else if (b == 1) {
+-    if (running) { note("길들이기 중엔 못 바꿔요"); return; }
+-    if (dps::get().on) { note("전원공급기 출력을 끄고 바꿔요"); return; }
+-    reqDir = gDir ? 0 : 1;
+-  } else {
+-    if (running) return;
+-    if (nPre > 1) { selPre = (selPre + 1) % nPre; uiArmAt = 0; }
+-  }
+-}
+-// Called from scrFlush (CoreS3) every loop. True = the station screen owns the display.
+-static bool screen(bool force) {
+-  if (!avail() || !gActivated || ota::busy()) { uiWas = false; return false; }
+-  if (running && !uiWas && uiHidden && phase == 5) uiHidden = false;
+-  if (uiHidden) {
+-    if (M5.BtnC.wasPressed()) uiHidden = false; else { if (uiWas) { uiWas = false; } return false; }
+-  }
+-  if (!ui) {
+-    uiW = M5.Display.width(); uiH = M5.Display.height(); uiBY = uiH > uiW ? uiH - 62 : 197;
+-    ui = new M5Canvas(&M5.Display); ui->setColorDepth(16); ui->setPsram(true);
+-    if (!ui->createSprite(uiW, uiH)) { delete ui; ui = nullptr; return false; }
+-  }
+-  if (!uiWas) { uiWas = true; force = true; M5.setTouchButtonHeight(0); }
+-  if (running) markActive();
+-  static bool dimWas = false; const bool dimNow = gDimmed;
+-  auto d = M5.Touch.getDetail();
+-  if (d.wasPressed() && !dimWas && !dimNow) { uiTap(d.x, d.y); force = true; }
+-  dimWas = dimNow;
+-  const uint32_t now = millis();
+-  if (!force && now - uiLast < 250) return true;
+-  uiLast = now;
+-  uiDraw(); ui->pushSprite(0, 0);
+-  return true;
+-}
+ static void stationButton() { if (running) stopRun("CoreS3 버튼으로 멈췄어요"); }
+ static void info(char* o, size_t cap) {
+   char pg[96] = "";

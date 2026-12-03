@@ -1,0 +1,22 @@
+--- /tmp/PanoTrio.ino.preC3ui	2026-12-03 07:19:10.668988427 +0000
++++ PanoTrio.ino	2026-12-03 07:19:10.687351881 +0000
+@@ -2119,16 +2119,17 @@
+ // ============================================================================ remote break-in (3.18, CoreS3 only)
+ #if PANO_C3
+ #include "pano_remote.h"
++#include "pano_c3ui.h"
+ static void rmtY(const uint8_t* v, size_t len) { rmt::onY(v, len); }
+ static void rmtZ(uint8_t v) { rmt::onZ(v); }
+-static bool rmtScreen(bool force) { return rmt::screen(force); }
++static bool rmtScreen(bool force) { return c3ui::frame(force); }
+ static bool rmtAvail() { return rmt::avail(); }
+ static void rmtInfo(char* o, size_t n) { rmt::info(o, n); }
+ static bool rmtBusy() { return rmt::busy(); }
+ static bool rmtActive() { return rmt::active(); }
+ static void rmtButton() { rmt::stationButton(); }
+ static void rmtSerial(const char* s) { rmt::serialLine(s); }
+-static void rmtSetup() { rmt::setup(); }
++static void rmtSetup() { rmt::setup(); c3ui::begin(); }
+ static void rmtLoop(uint32_t now) { rmt::loop(now); }
+ #else
+ static void rmtY(const uint8_t*, size_t) {}
