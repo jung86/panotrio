@@ -1,9 +1,9 @@
 {
- "ver": "3.28",
- "size": 2059952,
- "sha256": "04433550e4c6b13fd236d86c4690f147b81576e106760b016446c0cf809f9b69",
- "sig": "B5HLGsWrJI7QCwOvwU36Ih7gsPcHPIsfNBvnL0VOMqnJkPEhp9-vWHvtaGR_mLL7z2h-GWaaL3j6zRx2FVtCAQ",
+ "ver": "3.30",
+ "size": 2061136,
+ "sha256": "e245bd0d8c973f8557e418e9d2f87b715f067c01f137f88e896a62bd19edef28",
+ "sig": "Si9uFkfQHtkhmc6eShR0l5OkSNjBk3NA2apbxVjIp2LB2AASMAkgjfarMQcSTZPIzUHY66NJZo3jH0rlSLOfXg",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.28.app.bin",
- "note": "CoreS3: 폰에서 들어간 화면(파노측정·길들이기·청소·설정)으로 코어 화면도 바뀜 · 측정 화면에 전압·전류, 전원·방향·모드 버튼"
+ "bin": "fw/PanoCheck-C3-3.30.app.bin",
+ "note": "명령 연달아 보낼 때 놓치던 것 고침 · CoreS3: 길들이기 끝나면 전원공급기 출력 꺼짐 확인 · Plus2: 화면 자동 회전 기본 끔"
 }
