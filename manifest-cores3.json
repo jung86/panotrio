@@ -1,6 +1,6 @@
 {
   "name": "파노체크 CoreS3",
-  "version": "3.17",
+  "version": "3.19",
   "new_install_prompt_erase": false,
   "new_install_improv_wait_time": 0,
   "builds": [
@@ -8,19 +8,19 @@
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "install/c3/bootloader-3.17.bin",
+          "path": "install/c3/bootloader-3.19.bin",
           "offset": 0
         },
         {
-          "path": "install/c3/partitions-3.17.bin",
+          "path": "install/c3/partitions-3.19.bin",
           "offset": 32768
         },
         {
-          "path": "install/c3/otadata-3.17.bin",
+          "path": "install/c3/otadata-3.19.bin",
           "offset": 57344
         },
         {
-          "path": "fw/PanoCheck-C3-3.17.app.bin",
+          "path": "fw/PanoCheck-C3-3.19.app.bin",
           "offset": 65536
         }
       ]

@@ -1,9 +1,9 @@
 {
- "ver": "3.17",
- "size": 1026272,
- "sha256": "1abc71cbfff01d15a7878a87eede972dac767df3c6d1cc5332ed47b33d73ceaf",
- "sig": "KvmgJmvXMh8MaEwoP-PoYYpoBzOFb4BdTZ5ENDeMJC8WCNr0j_h7RWUwxzHyxSCqJo7ef3hsn09aBnlTQTbmvA",
+ "ver": "3.19",
+ "size": 2102960,
+ "sha256": "9ea903735c5eb7e718e9d2a4280859381dcaa0fdbf95927d814e09165ebaaa76",
+ "sig": "T04W5zyOMN5V83B2Ibpi_RgaZLmuOCqeYMaYfpIUVH-KtZIzrA1M_B3a_vYIgdY7umiqPF96v7QsDnGlm1SgoQ",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.17.app.bin",
- "note": "소리 모드에서 700 Hz 모터가 절반(350)으로 나오던 것 고침 (AUTO·WIDE 범위 800 Hz까지)"
+ "bin": "fw/PanoCheck-C3-3.19.app.bin",
+ "note": "CoreS3: 전원공급기(DPS-150)를 USB-C에 꽂으면 바로 연결 · 릴레이 합선 방지 · 시작음(블로우밸브, S3·CoreS3)"
 }

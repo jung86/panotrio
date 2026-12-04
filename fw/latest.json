@@ -1,9 +1,9 @@
 {
- "ver": "3.17",
- "size": 1057984,
- "sha256": "2ebd5a1d0251e1e7a5b5067f64ee47dc25ec027a75c186a02dcdf721f27b0ba8",
- "sig": "yWqsvDEJc3r-Z7IOSAlnaAiB1LjrUzNUHamiCRum_7tkgRxiN1KcIaU39xBna0D62dIGYF80dpvH_QQFxdoZJw",
+ "ver": "3.19",
+ "size": 1130160,
+ "sha256": "2f2f00484c458b570abd3700e4eed1d9554e5bff4dab06d1d6e15a614f58a6ae",
+ "sig": "2E-4kpQDCWRNfAAEGnxgpbRP6XGX0SDEN0Ndey9BpF1z0JY0LmlLikhZTo8aKAJg2YIoLo2p2bALyFhbvjbbXg",
  "min": "3.13",
- "bin": "fw/PanoCheck-3.17.app.bin",
- "note": "소리 모드에서 700 Hz 모터가 절반(350)으로 나오던 것 고침 (AUTO·WIDE 범위 800 Hz까지)"
+ "bin": "fw/PanoCheck-3.19.app.bin",
+ "note": "펌웨어 시작음(블로우밸브 소리) 추가 · CoreS3 전원공급기 자동 연결"
 }
