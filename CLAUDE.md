@@ -24,6 +24,7 @@
 
 ## 3. 현재 버전 (2026-11-25 기준)
 
+- 앱: **2026-12-04h** (12-04h: 사용자 요청으로 #hDock을 #homeHud 바로 아래(#homeConn 위)로 옮김, sticky .dock 아님(일반 줄, min-height 60px).)
 - 앱: **2026-12-04g** (12-04g: 홈 맨 아래 조작대 #hDock(.dock, sticky, .inner 끝): [전원](hPwr: DPS 연결 전이면 dpsConnect, 연결되면 psuToggle = 파노측정 화면 psuV·psuA 값, 켜지면 주황 .on) · [방향](hDir: psuDir 그대로 = 출력 끄기→waitMotorStop→'D'→다시 켜기, 역방향이면 청록 .rev, relayReady 아니거나 작업 중이면 .dim이고 누르면 이유 알림). hDockRender는 psuRender·hudRender에서. USB·시리얼 없고 릴레이 설정도 꺼진 브라우저(아이폰)는 숨김. 설명서·download.html 한 줄.)
 - 앱: **2026-12-04f** (12-04f: 홈 파노 숫자 더 크게 clamp(60px,18vw,78px)(.hud .dig top 55%), 숫자 옆 Hz는 숨기고 아래 줄 「Hz · 28,716 rpm」. #hudLive 파노 칸(hdHz, 값 갱신은 그대로)은 숨기고 전압·전류 두 칸만 크게(24~32px). 재는 중 큰 숫자: hudRender가 최근 3초 hist에 파노>0 값이 2개 이상이고 0.05 Hz 넘게 바뀌면 hudMeasT, 그 뒤 2.5초 동안 #homeHud.meas → 계기판 SVG 숨기고 숫자 clamp(90px,28vw,150px), 측정이 멈추면(HOLD 값 고정·끊김) 다시 계기판.)
 - 앱: **2026-12-04e** (12-04e: 홈 계기판 파노 숫자 크게: .hud .gauge 최대 400px, .hud .dig top 57%, 글씨 clamp(50px,15vw,64px), 홈 계기판(#hgs)은 눈금 숫자·x100 Hz 글자 숨김(눈금 선은 그대로).)
