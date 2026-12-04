@@ -1,9 +1,9 @@
 {
- "ver": "3.19",
- "size": 2102960,
- "sha256": "9ea903735c5eb7e718e9d2a4280859381dcaa0fdbf95927d814e09165ebaaa76",
- "sig": "T04W5zyOMN5V83B2Ibpi_RgaZLmuOCqeYMaYfpIUVH-KtZIzrA1M_B3a_vYIgdY7umiqPF96v7QsDnGlm1SgoQ",
+ "ver": "3.20",
+ "size": 2052784,
+ "sha256": "d3f9f69ce3e02218a6c0153965f29351ea3b68138b216b431de68400ff4d00a6",
+ "sig": "HBDE7wZ2WTWZrHT3CKxWNSBfeiP8GKRZVpUItuk-eDxKdWfMovzHdEd7_2HzPDcd9ST4YaKUfr4eZWwzv1RUIw",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.19.app.bin",
- "note": "CoreS3: 전원공급기(DPS-150)를 USB-C에 꽂으면 바로 연결 · 릴레이 합선 방지 · 시작음(블로우밸브, S3·CoreS3)"
+ "bin": "fw/PanoCheck-C3-3.20.app.bin",
+ "note": "CoreS3 화면을 앱 콕핏 스타일로 (큰 디지털 숫자·불빛 줄·DPS 불빛·새 시작 화면)"
 }

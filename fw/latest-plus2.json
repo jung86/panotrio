@@ -1,9 +1,9 @@
 {
- "ver": "3.19",
- "size": 1536224,
- "sha256": "6a043d60e63c44dc78eda8ac1eaaf14293917d8e3762bccc09c502c023dc33fd",
- "sig": "j4n1DsFtGXW1XIRkF5p31AcPskxTA5RMVxy5Xf7OCbhPfEb9qi11a5zBX0pLrK_8-ghCqIQfO8kZVzT5RuUCAQ",
+ "ver": "3.20",
+ "size": 1483680,
+ "sha256": "4abd82faeadd3cdf03887cb7d0d072d2a23a7ac36e15a4c593abd11923bf8e8d",
+ "sig": "EF0oAWNL16aD6CayOrKgOuywDq7ujz_VnnIxmlPp3lDw-Hi8CI8kQ3KV8DMhHYEbNQYbNpNEkewRVrI5O_sdIQ",
  "min": "3.13",
- "bin": "fw/PanoCheck-P2-3.19.app.bin",
- "note": "3.19 공통 내부 정리 (Plus2는 시작음 없음)"
+ "bin": "fw/PanoCheck-P2-3.20.app.bin",
+ "note": "화면을 앱 콕핏 스타일로 (큰 디지털 숫자·불빛 줄·새 시작 화면)"
 }
