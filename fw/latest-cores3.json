@@ -1,9 +1,9 @@
 {
  "ver": "3.25",
- "size": 2058560,
- "sha256": "2ad7c8f1d996769514daad50705839c80dc1cab7093f11683cd21443b2765033",
- "sig": "12b-AYSJjwwT5uPtL2yGRZvD3YXrurLOYGkTgGXwrIwerq9MJjtLcu17xvQRqKxX9cIY_YTofTnngdK2E9yWuA",
+ "size": 2059520,
+ "sha256": "d010c76b47061bddba364e98042478a7ffa9fc7b597136b0df660f0f1f728282",
+ "sig": "x30U3phzJ4dvb-Qamz81vC0K_EW3CijU8w2C6oN-9sDIPxZhFjTFOsDZ3yrtHzjMDzE_tKsZYEw2r15znKg_uw",
  "min": "3.13",
  "bin": "fw/PanoCheck-C3-3.25.app.bin",
- "note": "CoreS3: 원격(와이파이·서버) 연결이 끊기면 스스로 다시 연결 · 인터넷으로 시계 맞춤"
+ "note": "CoreS3: 원격(와이파이·서버) 연결이 끊기면 스스로 다시 연결 · 인터넷으로 시계 맞춤 · 원격으로 전원·방향·측정 모드 조작"
 }
