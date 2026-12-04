@@ -58,6 +58,23 @@
  }
  
  static uint32_t armAt = 0;
+@@ -609,6 +608,16 @@
+   if (scr == EDIT) { if (edDirty) toast("저장하지 않은 변경은 버렸어요"); edFrom(edSlot < rmt::nPre ? rmt::presets[edSlot] : ""); edDirty = false; go(BREAK); return; }
+   if (scr != HOME) go(HOME);
+ }
++// 3.28: the phone app tells which screen it shows ('U': 0 home, 1 measure, 2 break-in, 3 supply / cleaning, 4 settings);
++// the CoreS3 follows it, also away from the break-in screen. Unsaved program edits are kept (no jump out of the editor).
++static void follow(uint8_t v) {
++  static const Scr to[] = { HOME, MEAS, BREAK, PSU, SETS };
++  if (v >= sizeof(to) / sizeof(to[0])) return;
++  if (scr == EDIT && edDirty) return;
++  if (scr == to[v] && mod == M_NONE) return;
++  go(to[v]); tDirty = true;
++  if (gDimmed) { gDimmed = false; M5.Display.setBrightness(gBright); }
++}
+ static void tap(int x, int y) {
+   const int i = findHit(x, y); if (i < 0) return;
+   const Hit h = hits[i]; const uint32_t now = millis();
 --- a/remote (3.27)
 +++ b/pano_remote.h (3.28)
 @@ -568,6 +568,14 @@
@@ -75,3 +92,38 @@
  }
  static void onZ(uint8_t v) {                              // from the main loop (unlocked, activated)
    if (v == 255) { if (scanSt != 1) { pageSel = -1; reqScan = true; scanSt = 1; } }
+--- a/ino (3.27)
++++ b/PanoTrio.ino (3.28)
+@@ -162,7 +162,7 @@
+ static bool     gRelayKeepPower = false;                 // 3.18 CoreS3 remote: the 5 V bus stays on (USB host), relay pins stay driven
+ // 3.18 CoreS3 remote break-in (pano_remote.h); stubs on the other sticks
+ static void rmtY(const uint8_t* v, size_t len); static void rmtZ(uint8_t v); static void rmtInfo(char* o, size_t n); static bool rmtBusy(); static bool rmtActive(); static bool rmtStayOn();
+-static void rmtButton(); static void rmtSerial(const char* s); static bool rmtScreen(bool force); static bool rmtAvail();
++static void rmtButton(); static void rmtUi(uint8_t v); static void rmtSerial(const char* s); static bool rmtScreen(bool force); static bool rmtAvail();
+ static uint8_t  gOffMin = 10;                            // stick turns off after this many idle minutes (0 = never)
+ static bool     gSave   = true;                          // slower CPU while no motor is running
+ static uint32_t gActiveMs = 0;                           // last activity: motor, button, app
+@@ -1722,6 +1722,7 @@
+     if (kind == 'R' && val < 3 && val != gRange) applyRange((PanoRange)val);
+     if (kind == 'O' && val == 1) { if (Serial) Serial.printf("POWER OFF (app)\n"); powerOffNow(); }   // app: switch the stick off
+     if (kind == 'X') { applyMode(gMode); clearMax("app reset"); }   // app: reset measuring (clears the held result and MAX)
++    if (kind == 'U' && gActivated) rmtUi((uint8_t)val);   // 3.28 CoreS3: the phone's screen (CoreS3 shows the same one)
+     if (kind == 'Z' && gActivated) rmtZ((uint8_t)val);   // 3.18 CoreS3: Wi-Fi scan for the remote setup
+     if (kind == 'D' && val < 2 && gActivated) { if (rmtBusy()) { if (Serial) Serial.printf("DIR ignored (remote run)\n"); } else applyDir(val); }   // app: motor direction relay (0 forward, 1 reverse)
+     }
+@@ -2245,6 +2246,7 @@
+ #include "pano_c3ui.h"
+ static void rmtY(const uint8_t* v, size_t len) { rmt::onY(v, len); }
+ static void rmtZ(uint8_t v) { rmt::onZ(v); }
++static void rmtUi(uint8_t v) { c3ui::follow(v); }
+ static void rmtDpsIn(const uint8_t* p, size_t n) { rmt::dpsIn(p, n); }
+ static bool rmtScreen(bool force) { return c3ui::frame(force); }
+ static bool rmtAvail() { return rmt::avail(); }
+@@ -2259,6 +2261,7 @@
+ #else
+ static void rmtY(const uint8_t*, size_t) {}
+ static void rmtZ(uint8_t) {}
++static void rmtUi(uint8_t) {}
+ static void rmtDpsIn(const uint8_t*, size_t) {}
+ static bool rmtScreen(bool) { return false; }
+ static bool rmtAvail() { return false; }
