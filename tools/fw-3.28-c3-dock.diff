@@ -1,0 +1,77 @@
+--- a/c3ui (3.27)
++++ b/pano_c3ui.h (3.28)
+@@ -355,32 +355,31 @@
+   // score
+   uint8_t g = 255, sc = 0;
+   if (liveScoreOn()) { g = gLiveG; sc = gLiveS; } else if (gCndG <= 2 && gCndAt && now - gCndAt < 600000u) { g = gCndG; sc = gCndS; } else if (gLastG <= 2 && gLastGAt && now - gLastGAt < 600000u) { g = gLastG; sc = gLastS; }
+-  const bool psu = rmt::dps::ready();
+-  const int y2 = 142, h2 = 66;
+-  card(8, y2, 96, h2);
+-  text("점수", 17, y2 + 9, fL, MUTE);
+-  if (g <= 2) { text(g == 0 ? "좋음" : g == 1 ? "보통" : "점검", 96, y2 + 9, fL, g == 0 ? GOOD : g == 1 ? WARN : BAD, top_right); snprintf(t, sizeof(t), "%u", sc); text(t, 16, y2 + h2 - 8, fN30, INK, bottom_left); }
+-  else text(g == 4 ? "재는 중" : "앱 연결 때", 17, y2 + h2 - 14, fL, DIS, bottom_left);
+-  // graph
+-  card(110, y2, 202, h2);
+-  text("최근 60초", 119, y2 + 9, fL, MUTE);
+-  float lo = 1e9f, hi = 0; for (int i = 0; i < histN; ++i) { const float v = hist[i]; if (v > 0) { lo = fminf(lo, v); hi = fmaxf(hi, v); } }
+-  if (hi > 0) {
+-    snprintf(t, sizeof(t), "%.0f–%.0f", lo, hi); text(t, 304, y2 + 9, fL, MUTE, top_right);
+-    float mid = (lo + hi) / 2, half = fmaxf((hi - lo) / 2, fmaxf(mid * 0.02f, 2.0f)) * 1.15f;
+-    const int gx = 116, gy = y2 + 28, gw = 190, gh = 32; int px = -1, py = 0;
+-    for (int k = 0; k < histN; ++k) {
+-      const float v = hist[(histAt + 120 - histN + k) % 120]; const int x = gx + (120 - histN + k) * gw / 119;
+-      if (v <= 0) { px = -1; continue; }
+-      int y = gy + gh - (int)((v - (mid - half)) / (2 * half) * gh); y = y < gy ? gy : y > gy + gh ? gy + gh : y;
+-      if (px >= 0) { C.drawLine(px, py, x, y, CY); C.drawLine(px, py + 1, x, y + 1, CY); }
+-      px = x; py = y;
+-    }
+-  } else text("모터를 대면 그려져요", 119, y2 + 40, fL, DIS);
+-  if (psu) {                                              // supply line under the cards
+-    const auto s = rmt::dps::get(); snprintf(t, sizeof(t), "전원공급기 %.2f V · %.2f A%s", s.v, s.i, s.on ? "" : " · 출력 꺼짐");
+-    text(t, 160, 224, fL, MUTE, middle_center);
+-  } else text("칩을 누르면 모드·범위를 바꿔요", 160, 224, fL, DIS, middle_center);
++  // 3.28: same as the phone home screen: live volts / amps / score, then a dock with power, direction and mode
++  const bool psu = rmt::dps::ready(); const auto s = rmt::dps::get();
++  const int y2 = 142, h2 = 46;
++  for (int k = 0; k < 3; ++k) {
++    const int x = 8 + k * 104; card(x, y2, 96, h2);
++    text(k == 0 ? "전압" : k == 1 ? "전류" : "점수", x + 9, y2 + 6, fL, MUTE);
++    uint16_t col = psu ? INK : DIS;
++    if (k == 0) { if (psu) snprintf(t, sizeof(t), "%.2f", s.v); else strcpy(t, "-.--"); text("V", x + 88, y2 + h2 - 6, fL, MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, col, bottom_right); }
++    else if (k == 1) { if (psu) snprintf(t, sizeof(t), "%.3f", s.i); else strcpy(t, "-.---"); text("A", x + 88, y2 + h2 - 6, fL, MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, col, bottom_right); }
++    else if (g <= 2) { text(g == 0 ? "좋음" : g == 1 ? "보통" : "점검", x + 88, y2 + 6, fL, g == 0 ? GOOD : g == 1 ? WARN : BAD, top_right); snprintf(t, sizeof(t), "%u", sc); text(t, x + 88, y2 + h2 - 5, fN18, INK, bottom_right); }
++    else text(g == 4 ? "재는 중" : "앱 연결 때", x + 88, y2 + h2 - 7, fL, DIS, bottom_right);
++  }
++  // dock (like the phone's 전원 / 방향 / 모드 buttons)
++  const int dy = 194, dh = 42;
++  const bool canPwr = psu && !rmt::running, canDir = !rmt::running;
++  auto dock = [&](int x, const char* k, const char* v, bool lit, uint16_t litBg, bool on, uint8_t id, int arg) {
++    const int w = 98;
++    C.fillRoundRect(x, dy, w, dh, 6, lit ? litBg : CARD2); C.drawRoundRect(x, dy, w, dh, 6, lit ? litBg : LINE);
++    text(k, x + 9, dy + 6, fL, lit ? BG : MUTE);
++    text(v, x + w - 9, dy + dh - 6, fM, lit ? BG : on ? INK : DIS, bottom_right);
++    if (on) hit(x, dy, w, dh, id, arg);
++  };
++  dock(8, "전원", !psu ? "연결 안 됨" : rmt::running ? "길들이기" : s.on ? "켜짐" : "꺼짐", psu && s.on, ACC, canPwr, H_POUT, 0);
++  dock(111, "방향", gDir ? "역방향" : "정방향", gDir != 0, CY, canDir, H_PDIR, gDir ? 0 : 1);
++  dock(214, "모드", modeName(gMode), false, CY, true, H_MODE, 0);
+ }
+ 
+ static uint32_t armAt = 0;
+--- a/remote (3.27)
++++ b/pano_remote.h (3.28)
+@@ -568,6 +568,14 @@
+   if (cmd == 0xC1 || cmd == 0xB0) return;                 // session start / end, baud: the CoreS3 keeps its own session
+   if (running && cmd != 0xA1) return;                     // a break-in runs on the CoreS3: the app may only read
+   dps::sendRaw(p, n);
++  if (cmd == 0xB1 && n >= 6) {                            // 3.28: show the phone's change on the CoreS3 at once (the 1 s poll confirms it)
++    const uint8_t reg = p[2], len = p[3];
++    portENTER_CRITICAL(&dps::mux);
++    if (reg == dps::R_OUT && len >= 1) dps::st.on = p[4] == 1;
++    else if (reg == dps::R_V && len >= 4 && n >= 9) dps::st.vset = dps::f32(p + 4);
++    else if (reg == dps::R_I && len >= 4 && n >= 9) dps::st.iset = dps::f32(p + 4);
++    portEXIT_CRITICAL(&dps::mux);
++  }
+ }
+ static void onZ(uint8_t v) {                              // from the main loop (unlocked, activated)
+   if (v == 255) { if (scanSt != 1) { pageSel = -1; reqScan = true; scanSt = 1; } }
