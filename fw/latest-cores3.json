@@ -1,9 +1,9 @@
 {
- "ver": "3.23",
- "size": 2054240,
- "sha256": "3140f28f73deb5a962c47299bb58e9d8e8e8e081debd5c2ec87575d4fdcad7f2",
- "sig": "v1Cp586hRJrvyUO79ij77cB342DzQ2aPmHedhD6BXm4GiiNJyKcpWGt1ta3VqTD-BdSAnxCC4Eyg4ZGiIiBojw",
+ "ver": "3.24",
+ "size": 2054736,
+ "sha256": "90e6a7406d158b495a579fb42f1146bf1c06e9f867bf732aa2fb57b6ab02f0e5",
+ "sig": "-ss5Kl_EeWMfhKBomBnGmK2ZONr45krPSWg0b8zzzbPyTuOeRLifYue8Pp8jxQEYZt-EMYFoAuXhzLNEwDZ-Mg",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.23.app.bin",
- "note": "CoreS3: 터치감 개선 (누르면 바로 테두리 표시, 탭 후 바로 화면 갱신, 손가락이 조금 움직여도 탭으로 인정)"
+ "bin": "fw/PanoCheck-C3-3.24.app.bin",
+ "note": "CoreS3: 짧게 톡 친 터치도 인식 · 배터리로 전원공급기 연결 중 저절로 꺼지던 문제 수정(추정), 꺼진 이유 기록"
 }

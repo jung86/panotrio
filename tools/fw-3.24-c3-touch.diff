@@ -1,0 +1,31 @@
+--- a/pano_c3ui.h (3.23)
++++ b/pano_c3ui.h (3.24)
+@@ -691,6 +691,10 @@
+   }
+ }
+ 
++// 3.24: read the touch panel again in the middle of a frame. A full redraw + push takes tens of ms; a quick tap
++// that started and ended inside one frame was never seen (M5.update runs once per loop).
++static void touchPoll() { M5.Touch.update(millis()); touch(); }
++
+ // ------------------------------------------------------------------ frame (called from scrFlush every loop)
+ static bool ready = false;
+ static void begin() {
+@@ -746,13 +750,17 @@
+   last = now;
+   nHits = 0;
+   C.fillSprite(BG);
++  const Scr drawn = scr;
+   switch (scr) { case HOME: drawHome(); break; case MEAS: drawMeas(); break; case BREAK: drawBreak(); break; case EDIT: drawEdit(); break; case PSU: drawPsu(); break; case SETS: drawSets(); break; }
+   drawModal(); drawToast();
++  touchPoll();                                             // 3.24: catch a tap that landed while drawing
++  if (scr != drawn) { tDirty = true; return true; }        // screen changed by that tap: draw the new one next loop
+   if (tDown && !tDrag && !tIgnore) {                       // 3.23: pressed button outline, so a touch is felt at once
+     const int i = findHit(tx0, ty0);
+     if (i >= 0) { const Hit& h = hits[i]; C.drawRoundRect(h.x, h.y, h.w, h.h, 6, CY); C.drawRoundRect(h.x + 1, h.y + 1, h.w - 2, h.h - 2, 5, CY); }
+   }
+   cv->pushSprite(0, 0);
++  touchPoll();                                             // 3.24: and one that landed while pushing
+   return true;
+ }
+ #undef C
