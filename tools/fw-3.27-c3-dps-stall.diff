@@ -1,0 +1,68 @@
+--- patch-stall/pano_remote.orig.h	2026-12-04 20:40:44.099162500 +0900
++++ patch-stall/pano_remote.h	2026-12-04 20:41:15.507987200 +0900
+@@ -102,6 +102,7 @@
+ static QueueHandle_t q = nullptr;                        // frames to write (32 bytes each, [0] = length)
+ static uint8_t rx[512]; static size_t rxN = 0;
+ static uint32_t openedAt = 0, lastData = 0;
++static uint8_t curAddr = 0; static std::atomic<bool> reopening{ false };   // 3.27: stalled link -> reopen (not shown as unplugged)
+ static uint16_t vid = 0, pid = 0;
+ static std::atomic<uint8_t> stage{ 0 };                 // for the screen: 0 waiting, 1 device seen, 2 not a serial device, 3 claim failed, 4 open, 5 open but no answer
+ 
+@@ -189,10 +190,12 @@
+   const bool was = isOpen; isOpen = false; stage = 0;
+   if (dev) {
+     if (epIn) usb_host_endpoint_halt(dev, epIn), usb_host_endpoint_flush(dev, epIn);
++    if (epOut) usb_host_endpoint_halt(dev, epOut), usb_host_endpoint_flush(dev, epOut);   // 3.27: a stuck write is cancelled too
+     for (int k = 0; k < 20; ++k) usb_host_client_handle_events(client, pdMS_TO_TICKS(5));
+     usb_host_interface_release(client, dev, ifData);
+     usb_host_device_close(client, dev); dev = nullptr;
+   }
++  outBusy = false;
+   portENTER_CRITICAL(&mux); st.t = 0; portEXIT_CRITICAL(&mux);
+   if (was && Serial) Serial.printf("DPS closed\n");
+ }
+@@ -225,7 +228,7 @@
+   if (mpsIn > 64 || mpsIn == 0) mpsIn = 64;
+   xIn->device_handle = dev; xIn->bEndpointAddress = epIn; xIn->callback = cbIn; xIn->num_bytes = mpsIn; xIn->timeout_ms = 0;
+   xOut->device_handle = dev; xOut->bEndpointAddress = epOut; xOut->callback = cbOut; xOut->timeout_ms = 1000;
+-  rxN = 0; isOpen = true; openedAt = millis(); stage = 4;
++  rxN = 0; curAddr = addr; lastData = millis(); isOpen = true; openedAt = millis(); stage = 4;
+   usb_host_transfer_submit(xIn);
+   if (Serial) Serial.printf("DPS open %04x:%04x if%u in%02x out%02x\n", vid, pid, ifData, epIn, epOut);
+   return true;
+@@ -243,7 +246,7 @@
+   usb_host_client_config_t cc = {}; cc.is_synchronous = false; cc.max_num_event_msg = 5; cc.async.client_event_callback = clientCb; cc.async.callback_arg = nullptr;
+   usb_host_client_register(&cc, &client);
+   usb_host_transfer_alloc(64, 0, &xIn); usb_host_transfer_alloc(64, 0, &xOut); usb_host_transfer_alloc(64, 0, &xCtl);
+-  uint32_t lastPoll = 0, lastHello = 0;
++  uint32_t lastPoll = 0, lastHello = 0, lastReopen = 0;
+   for (;;) {
+     usb_host_client_handle_events(client, pdMS_TO_TICKS(10));
+     if (gone.exchange(false)) closeDev();
+@@ -251,7 +254,16 @@
+     if (a >= 0 && !isOpen) { if (openDev((uint8_t)a)) { lastHello = 0; } }
+     if (!isOpen) { uint8_t f[32]; while (q && xQueueReceive(q, f, 0) == pdTRUE) {} continue; }
+     const uint32_t now = millis();
+-    if (lastHello == 0 || (now - lastData > 6000 && now - lastHello > 6000)) { lastHello = now ? now : 1; hello(); }
++    // 3.27: no answer for 6 s although the supply is still plugged in (a write that never finished blocks every later one,
++    // or the read stopped after a USB error from motor noise): close and open it again, like pulling the cable
++    if (now - openedAt > 6000 && now - lastData > 6000 && now - lastReopen > 8000) {
++      lastReopen = now; const uint8_t ad = curAddr;
++      if (Serial) Serial.printf("DPS stalled %lus: reopen\n", (unsigned long)((now - lastData) / 1000));
++      reopening = true; closeDev(); vTaskDelay(pdMS_TO_TICKS(150)); const bool ok = openDev(ad); reopening = false;
++      if (ok) lastHello = 0; else if (Serial) Serial.printf("DPS reopen failed\n");
++      continue;
++    }
++    if (lastHello == 0 || (now - lastData > 3000 && now - lastHello > 3000)) { lastHello = now ? now : 1; hello(); }
+     if (now - lastPoll >= 1000) { lastPoll = now; uint8_t z = 0; uint8_t f[8] = { 6, 0xF1, 0xA1, R_ALL, 1, z, (uint8_t)((R_ALL + 1) & 255) }; if (uxQueueMessagesWaiting(q) < 4) xQueueSend(q, f, 0); }
+     if (!outBusy) {
+       uint8_t f[32];
+@@ -714,7 +726,7 @@
+       while (t != h && k < mx) { b[k++] = dps::tun[t]; t = (uint16_t)((t + 1) & 2047); }
+       dps::tunT = t; dpsNotify(b, k); } }
+   { static bool was = false; const bool r = dps::ready(); if (r != was) { was = r; bleUpdateInfo(true); } }
+-  { static bool was = false; const bool o = dps::isOpen; if (o != was) { was = o; gActiveMs = millis(); showBanner(o ? "DPS CONNECTED" : "DPS DISCONNECTED", o ? TFT_BLUE : 0xC800, 2500); if (!o && running) stopRun("전원공급기 USB가 빠졌어요"); } }
++  { static bool was = false; const bool o = dps::isOpen || dps::reopening; if (o != was) { was = o; gActiveMs = millis(); showBanner(o ? "DPS CONNECTED" : "DPS DISCONNECTED", o ? TFT_BLUE : 0xC800, 2500); if (!o && running) stopRun("전원공급기 USB가 빠졌어요"); } }
+   { static uint8_t was = 0; const uint8_t s = netState; if (s != was) { was = s;
+       if (s == 3) showBanner("REMOTE ONLINE", TFT_BLUE, 2000); else if (s == 4) showBanner("REMOTE: ID TAKEN", 0xC800, 4000); bleUpdateInfo(true); } }
+ }

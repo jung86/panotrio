@@ -1,9 +1,9 @@
 {
- "ver": "3.26",
- "size": 2059440,
- "sha256": "5ebcf237a52e3ebd9deebecf870ebdd91e2206cf63c667af923455eecbb64036",
- "sig": "yC0M-2Ln9_kbFDXp8lzuW_rZSLZBcJ7-r5XVru3978YvShg-aN_flN9DRaRbUfFykYMaRsybGTchNpYcrIzFvw",
+ "ver": "3.27",
+ "size": 2059840,
+ "sha256": "d5ccfe7ffe31ef27693406ecba9eddd301ad813787561a9a04103bcc364e83e3",
+ "sig": "ByfcXCL8TxHz_GMpGb7TWGIV9p5TfHvvwqPALk7n-u6aY_QObvuM6MM8SCsbmhyRTLw8aSUQ9pwHGewmAYuE1w",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.26.app.bin",
- "note": "CoreS3: 3.24·3.25에서 켜지다 재부팅되던 문제 수정 · 원격 연결 자동 복구 · 인터넷 시계 · 원격 전원·방향·모드"
+ "bin": "fw/PanoCheck-C3-3.27.app.bin",
+ "note": "CoreS3: 전원공급기 USB 연결이 멈추면 스스로 다시 연결 (클리닝 중 '전원공급기 멈춤' 해결)"
 }
