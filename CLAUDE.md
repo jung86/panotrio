@@ -24,6 +24,7 @@
 
 ## 3. 현재 버전 (2026-11-25 기준)
 
+- 앱: **2026-12-04g** (12-04g: 홈 맨 아래 조작대 #hDock(.dock, sticky, .inner 끝): [전원](hPwr: DPS 연결 전이면 dpsConnect, 연결되면 psuToggle = 파노측정 화면 psuV·psuA 값, 켜지면 주황 .on) · [방향](hDir: psuDir 그대로 = 출력 끄기→waitMotorStop→'D'→다시 켜기, 역방향이면 청록 .rev, relayReady 아니거나 작업 중이면 .dim이고 누르면 이유 알림). hDockRender는 psuRender·hudRender에서. USB·시리얼 없고 릴레이 설정도 꺼진 브라우저(아이폰)는 숨김. 설명서·download.html 한 줄.)
 - 앱: **2026-12-04f** (12-04f: 홈 파노 숫자 더 크게 clamp(60px,18vw,78px)(.hud .dig top 55%), 숫자 옆 Hz는 숨기고 아래 줄 「Hz · 28,716 rpm」. #hudLive 파노 칸(hdHz, 값 갱신은 그대로)은 숨기고 전압·전류 두 칸만 크게(24~32px). 재는 중 큰 숫자: hudRender가 최근 3초 hist에 파노>0 값이 2개 이상이고 0.05 Hz 넘게 바뀌면 hudMeasT, 그 뒤 2.5초 동안 #homeHud.meas → 계기판 SVG 숨기고 숫자 clamp(90px,28vw,150px), 측정이 멈추면(HOLD 값 고정·끊김) 다시 계기판.)
 - 앱: **2026-12-04e** (12-04e: 홈 계기판 파노 숫자 크게: .hud .gauge 최대 400px, .hud .dig top 57%, 글씨 clamp(50px,15vw,64px), 홈 계기판(#hgs)은 눈금 숫자·x100 Hz 글자 숨김(눈금 선은 그대로).)
 - 앱: **2026-12-04d** (12-04d: 홈 계기판 아래 실시간 숫자 #hudLive: 파노(hdHz)·전압(hdV)·전류(hdA). 전압·전류는 pwrSt()(전원공급기, 없으면 스틱 INA219), 5초 넘게 안 오면 꺼진 색, 출력 켜짐이면 주황. psuRender·dpsRender가 hudTick()(홈이 보일 때 150 ms에 한 번 hudRender)을 불러 측정 화면에 안 가도 바늘·숫자가 같이 움직임. 전원공급기 칸은 스틱 센서만 있으면 「스틱 센서」.)
