@@ -1,0 +1,110 @@
+--- ../build-3.26/PanoTrio/PanoTrio.ino	2026-12-04 22:42:08.978162800 +0900
++++ ../build-3.29-p2/PanoTrio/PanoTrio.ino	2026-12-04 23:22:23.702083900 +0900
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.22";
++static const char* const APP_VER  = "3.29";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -1276,6 +1276,52 @@
+   }
+ }
+ 
++// ============================================================================ screen direction (3.29, Plus2)
++// Auto: gravity on the screen's up-down axis (landscape: the stick's short side) must lean more than 0.6 g the
++// same way, and more than along the long side, for 1.5 s; flat on a table or standing on its end it keeps the
++// direction it has. B held: auto -> fixed (turned over) -> fixed (turned back) -> auto. prefs "arot" (default 1).
++// The accelerometer ring (+-4 g, 8192 LSB/g, raw chip axes) is averaged over its newest 256 samples (~0.13 s),
++// which cancels the motor vibration. S3 and CoreS3 keep what they had (ROT_AUTO_HW 0).
++static const bool  ROT_AUTO_HW = PANO_P2;
++static const int   ROT_AXIS    = 0;       // raw MPU6886 axis along the screen's up-down in landscape
++static const int   ROT_LONG    = 1;       // raw axis along the long side
++static const float ROT_SIGN    = -1.0f;       // +g on ROT_AXIS when rotation 1 is the right way up
++static uint8_t gRotAuto  = 1;
++static uint8_t gRotHolds = 0;
++static float   gGrav[3]  = { 0, 0, 0 };
++static bool gravRead() {
++  const uint32_t n = 256;
++  const uint32_t head = accHead.load(std::memory_order_acquire);
++  if (!imuAddr || !accRing || head < n) return false;
++  const uint32_t mask = accCap - 1;
++  int32_t sum[3] = { 0, 0, 0 };
++  for (uint32_t i = head - n; i != head; ++i) { const int16_t* d = accRing + (size_t)(i & mask) * 3; sum[0] += d[0]; sum[1] += d[1]; sum[2] += d[2]; }
++  for (int a = 0; a < 3; ++a) gGrav[a] = (float)sum[a] / (float)n / 8192.0f;
++  return true;
++}
++static void rotSet(uint8_t r) { if (r == gRot) return; gRot = r; M5.Display.setRotation(gRot); gRedrawAll = true; }
++static void autoRotStep(uint32_t now) {
++  static uint32_t last = 0, since = 0; static uint8_t want = 0;
++  if (!ROT_AUTO_HW || !gRotAuto) { want = 0; return; }
++  if (now - last < 250) return;
++  last = now;
++  if (!gravRead()) return;
++  const float u = gGrav[ROT_AXIS] * ROT_SIGN;
++  const uint8_t w = (fabsf(u) > 0.6f && fabsf(u) > fabsf(gGrav[ROT_LONG])) ? (u > 0 ? 1 : 3) : 0;
++  if (w == 0 || w == gRot) { want = 0; return; }
++  if (w != want) { want = w; since = now; return; }
++  if (now - since >= 1500) { rotSet(w); want = 0; markActive(); if (Serial) Serial.printf("ROT auto %u (g %.2f %.2f %.2f)\n", (unsigned)w, gGrav[0], gGrav[1], gGrav[2]); }
++}
++static void saveSettings();
++static void rotHold() {                                  // B held (Plus2)
++  if (gRotAuto) { gRotAuto = 0; gRotHolds = 1; rotSet(gRot == 1 ? 3 : 1); showBanner("SCREEN FIXED", TFT_BLUE, 1500); }
++  else if (gRotHolds < 2) { gRotHolds++; rotSet(gRot == 1 ? 3 : 1); showBanner("SCREEN FIXED", TFT_BLUE, 1500); }
++  else { gRotAuto = 1; gRotHolds = 0; showBanner("SCREEN AUTO", TFT_BLUE, 1500); }
++  gRedrawAll = true;
++  prefs.putUChar("arot", gRotAuto);
++  saveSettings();
++}
++
+ // ============================================================================ buttons / settings
+ static void saveSettings() {
+   prefs.putUChar("mode", (uint8_t)gMode);
+@@ -2063,6 +2109,7 @@
+       else if (n > 0 && strcmp(line, "ID") == 0 && Serial) Serial.printf("ID %s %s %s activated=%d mic=%lu(%d) imu=%lu ov=%lu err=%lu slow=%d late=%lu maxus=%lu\n", gDevId, APP_NAME, APP_VER, (int)gActivated,
+                                                                  (unsigned long)micHead.load(), (int)micOn.load(), (unsigned long)accHead.load(),
+                                                                  (unsigned long)imuOverruns.load(), (unsigned long)imuErrors.load(), (int)gSlow, (unsigned long)imuLate.load(), (unsigned long)imuMaxUs.load());
++      else if (strcmp(line, "GRAV") == 0 && Serial) { gravRead(); Serial.printf("GRAV %.2f %.2f %.2f rot=%u auto=%u\n", gGrav[0], gGrav[1], gGrav[2], (unsigned)gRot, (unsigned)gRotAuto); }
+       else if (strncmp(line, "ACT ", 4) == 0) tryActivateText(line + 4);
+       else if (strncmp(line, "RM", 2) == 0 && (line[2] == 0 || line[2] == ' ')) rmtSerial(line);   // 3.18 remote (CoreS3)
+       else if (strncmp(line, "DIR ", 4) == 0) { if (gActivated) applyDir(numAtoi(line + 4) != 0); }
+@@ -2205,6 +2252,8 @@
+     showBanner(gRange == RANGE_AUTO ? "RANGE AUTO 200-800" : gRange == RANGE_LOW ? "RANGE LOW 40-260 !" : "RANGE WIDE 40-800", gRange == RANGE_LOW ? TFT_RED : 0xFA20, 3000);   // 3.14
+     gRedrawAll = true;
+   }
++  if (ROT_AUTO_HW && M5.BtnB.wasHold()) rotHold();
++  else
+   if (M5.BtnB.wasHold()) {
+     gRot = (gRot == 1) ? 3 : 1;
+     M5.Display.setRotation(gRot);
+@@ -2296,6 +2345,7 @@
+   prefs.begin("panotrio", false);
+   gRot = (prefs.getUChar("rot", 1) == 3) ? 3 : 1;
+   M5.Display.setRotation(gRot);
++  gRotAuto = ROT_AUTO_HW && prefs.getUChar("arot", 1) ? 1 : 0;
+   bootShow(0, 0);                                           // 3.20 cockpit start screen (was the picture)
+   loadUserSettings();
+   M5.Display.setBrightness(gBright);
+@@ -2365,16 +2415,20 @@
+     if (M5.BtnA.isPressed() || M5.BtnB.isPressed()) {      // a press wakes the screen
+       markActive(); if (gDimmed) { gDimmed = false; M5.Display.setBrightness(gBright); }
+     }
++    if (ROT_AUTO_HW && M5.BtnB.wasHold()) rotHold();
++    else
+     if (M5.BtnB.wasHold()) { gRot = (gRot == 1) ? 3 : 1; M5.Display.setRotation(gRot); gRedrawAll = true; saveSettings(); }
+     if (M5.BtnA.isReleased()) offSent = false;
+     if (!offSent && M5.BtnA.pressedFor(3000)) { offSent = true; stickPowerOff(); gRedrawAll = true; }
+     bleService(now);
+     powerService(now);                                     // standby and auto off also while locked
++    autoRotStep(now);                                      // 3.29 Plus2
+     drawLocked();
+     delay(20);
+     return;
+   }
+   handleButtons();
++  autoRotStep(now);                                        // 3.29 Plus2: screen direction from gravity
+   stationBtnPoll(now);
+   ina::step(now);                                          // motor voltage/current sensor (if one is plugged in)
+   { static bool inaWas = false; if (ina::present() != inaWas) { inaWas = ina::present(); bleUpdateInfo(true); } }
