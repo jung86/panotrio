@@ -1,0 +1,73 @@
+--- /tmp/pano_remote.h.preNet	2026-12-04 07:12:34.280853970 +0000
++++ pano_remote.h	2026-12-04 07:18:04.622620256 +0000
+@@ -573,14 +573,48 @@
+   HTTPClient http; http.setReuse(true); http.setTimeout(8000);
+   lastAck = prefs.getUInt("rack", 0);
+   uint32_t every = 20000, last = 0; bool begun = false;
++  uint32_t offSince = 0, okAt = millis(), fails = 0;      // 3.25: recover from a Wi-Fi or server link that stays down
+   static char body[2600], st[2200];
+   for (;;) {
+     vTaskDelay(pdMS_TO_TICKS(200));
+     if (reWifi.exchange(false) && begun) { WiFi.disconnect(); begun = false; }
+     if (reqScan.exchange(false)) { doScan(begun); if (begun && WiFi.status() != WL_CONNECTED) begun = false; continue; }
+     if (!enabled()) { if (begun) { WiFi.disconnect(true); begun = false; } netState = 0; continue; }
+-    if (!begun) { WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.begin(ssid, pass); begun = true; netState = 1; last = 0; }
+-    if (WiFi.status() != WL_CONNECTED) { netState = 1; continue; }
++    if (!begun) { WiFi.mode(WIFI_STA); WiFi.setSleep(false); WiFi.setAutoReconnect(true); WiFi.begin(ssid, pass); begun = true; netState = 1; last = 0; offSince = millis(); }
++    if (WiFi.status() != WL_CONNECTED) {
++      netState = 1;
++      if (!offSince) offSince = millis();
++      if (millis() - offSince > 30000) {                  // auto reconnect gave up (router restarted, weak signal): start over
++        if (Serial) Serial.printf("RM wifi down 30 s: restart Wi-Fi\n");
++        cli.stop(); WiFi.disconnect(true); vTaskDelay(pdMS_TO_TICKS(500)); begun = false;
++      }
++      continue;
++    }
++    offSince = 0;
++    {                                                     // 3.25: clock from the internet (Korea UTC+9, or the phone's zone once seen)
++      static bool asked = false; static uint32_t setAt = 0;
++      if (!asked) { configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com"); asked = true; }
++      const time_t u = time(nullptr);
++      if (u > 1700000000 && (!setAt || millis() - setAt > 6u * 3600000u)) {
++        int32_t off = prefs.getInt("tzo", 9 * 3600);
++        if (gTimeOk && gTimeLocal) {                      // the phone told the local time before: keep its time zone
++          const int64_t d = (int64_t)gTimeLocal + (int64_t)((millis() - gTimeAtMs) / 1000u) - (int64_t)u;
++          const int32_t q = (int32_t)((d + (d >= 0 ? 450 : -450)) / 900) * 900;
++          if (q >= -12 * 3600 && q <= 14 * 3600 && q != off) { off = q; prefs.putInt("tzo", off); }
++        }
++        gTimeIn = (uint32_t)(u + off); gTimePending = true; setAt = millis() ? millis() : 1;
++        if (Serial) Serial.printf("RM clock from internet (UTC%+ld min)\n", (long)(off / 60));
++      }
++    }
++    // the server has not answered for a long time although Wi-Fi is up: drop the TLS link and Wi-Fi, then (10 min) restart
++    if (millis() - okAt > 120000 && fails >= 3) {
++      if (Serial) Serial.printf("RM server silent %lus: restart Wi-Fi\n", (unsigned long)((millis() - okAt) / 1000));
++      http.end(); cli.stop(); WiFi.disconnect(true); vTaskDelay(pdMS_TO_TICKS(500)); begun = false; fails = 0; continue;
++    }
++    if (millis() - okAt > 600000 && !running && !(dps::ready() && dps::get().on)) {
++      if (Serial) Serial.printf("RM server silent 10 min: restart\n");
++      vTaskDelay(pdMS_TO_TICKS(200)); ESP.restart();
++    }
+     if (netState < 2) netState = 2;
+     const uint32_t now = millis();
+     if (last && now - last < every) continue;
+@@ -588,14 +622,15 @@
+     status(st, sizeof(st));
+     snprintf(body, sizeof(body), "{\"id\":\"%s\",\"ds\":\"%s\",\"ack\":%lu%s%s%s,\"st\":%s}", gDevId, ds, (unsigned long)lastAck,
+              khNew ? ",\"kh\":\"" : "", khNew ? kh : "", khNew ? "\"" : "", st);
+-    if (!http.begin(cli, URL_DEV)) { continue; }
++    if (!http.begin(cli, URL_DEV)) { ++fails; cli.stop(); continue; }
+     http.addHeader("Content-Type", "text/plain");
+     const int code = http.POST((uint8_t*)body, strlen(body));
+     String r = code > 0 ? http.getString() : String();
+-    if (code != 200) http.end();
+-    if (code == 403) { netState = 4; every = 60000; if (Serial) Serial.printf("RM worker refused: %s\n", r.c_str()); continue; }
++    if (code != 200) { http.end(); if (code < 0) cli.stop(); ++fails; }
++    if (code == 403) { netState = 4; every = 60000; okAt = millis(); fails = 0;   // the server answers, it refuses this CoreS3: no reconnecting
++      if (Serial) Serial.printf("RM worker refused: %s\n", r.c_str()); continue; }
+     if (code != 200) { if (Serial) Serial.printf("RM post %d\n", code); every = 15000; continue; }
+-    netState = 3;
++    netState = 3; okAt = millis(); fails = 0;
+     every = 20000;
+     int n = 0; const char* p = r.c_str();
+     while (*p) {
