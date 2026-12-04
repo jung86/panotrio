@@ -661,11 +661,12 @@ async function rcGet(req, env) {                       // from the phone: status
   let st = null; try { st = JSON.parse(r.st || 'null'); } catch (e) {}
   return json({ st, t: r.st_t || 0, now, n: r.cmd_n || 0, ack: r.ack_n || 0, cmd: r.cmd || '' });
 }
-async function rcCmd(req, env) {                       // from the phone: "S <program>" start, "X" stop
+async function rcCmd(req, env) {                       // from the phone: "S <program>" start, "X" stop, P / D / M (3.25)
   let b; try { b = JSON.parse(await req.text()); } catch (e) { return json({ error: 'bad' }, 400); }
   const r = await rcAuth(env, b); if (!r) return json({ error: 'key' }, 403);
   const c = String(b.c || '');
-  if (!(c === 'X' || /^S [0-9a-z=.,;|]{1,400}$/.test(c))) return json({ error: 'bad' }, 400);
+  // 3.25: also P 0 / P 1 <V> <A> (output), D 0|1 (direction), M 0|1|2 (measuring mode)
+  if (!(c === 'X' || /^S [0-9a-z=.,;|]{1,400}$/.test(c) || /^P (0|1 \d{1,2}(\.\d{1,3})? \d(\.\d{1,3})?)$/.test(c) || /^D [01]$/.test(c) || /^M [0-2]$/.test(c))) return json({ error: 'bad' }, 400);
   const now = Date.now();
   await env.DB.prepare('UPDATE rc SET cmd = ?2, cmd_n = cmd_n + 1, cmd_t = ?3, watch_t = ?3 WHERE id = ?1').bind(r.id, c, now).run();
   return json({ ok: true, n: (r.cmd_n || 0) + 1 });
