@@ -24,6 +24,7 @@
 
 ## 3. 현재 버전 (2026-11-25 기준)
 
+- 앱: **2026-12-04b** (12-04b: 홈 맨 위 「공구왕 야멍」 사진(img.logo)과 시작 화면 사진(splash.jpg)을 뺌. 시작 화면은 회전계 SVG 아이콘. 홈은 #homeHud: 살아 있는 회전계(gaugeSet(hz,'hgs','h'), 연결 전 STANDBY 깜빡임) + 상태 네 칸(스틱·배터리·펌웨어(최신보다 낮으면 주황 ↑)·전원공급기, hudRender, renderHome과 1초 타이머). 보기 전용 관리자 신청 숨은 문(5번 누르기)은 로고 대신 #homeHud .gauge. splash.jpg 파일은 저장소에 남아 있음.)
 - 앱: **2026-12-04a** (12-04a: 콕핏 테마. </style> 앞 「콕핏 테마」 CSS 블록(검정 카본 배경, 네온 청록 --cy #18f0ff + 주황 --acc #ff7a1a, 카드 왼쪽 위 청록 막대, 각진 버튼·타일 clip-path, 선택 버튼 청록, 숫자 Share Tech Mono·제목 Orbitron(Google Fonts)). 큰 파노 숫자를 회전계 게이지(#gsvg, gaugeSet: 0~rngTopHz, 모터 종류 목표 구간 초록, 700 이상 빨강, render()에서 바늘 갱신)로 감쌈. 스틱 연결될 때 renderHome에서 bootFx(누를 수 없는 1.8초 점검 화면, 1분에 한 번, 움직임 줄이기 설정이면 안 보임). 동작 변경 없음. 미리보기 /mnt/project-files/ui-cockpit/.)
 - 앱: **2026-12-03d** (12-03d: 펌웨어 3.17 짝. 범위 버튼·경고의 AUTO·WIDE 위 끝을 스틱 펌웨어 3.17 이상이면 800, 아니면 700으로 표시(rngTopHz, .rngTopL), APP_NEWS에 3.17 안내.)
 - 앱 (이전): **2026-12-03b** (12-03b: 스틱 버튼(펌웨어 3.15 S3, INFO SBTN=1;BTN=seq.kind). 연결 뒤 첫 INFO는 기준값만, seq가 바뀌면 kind 1 전원 = psuToggle(세척 중이면 cleanStop), kind 2 정역 = psuDir(반대 방향: 출력 끄기→waitMotorStop→D→원래 켜져 있었으면 다시 켜기), 세척 중엔 정역 무시.)
