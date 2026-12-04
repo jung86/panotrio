@@ -1,6 +1,6 @@
 diff -ru a/PanoTrio.ino b/PanoTrio.ino
---- a/PanoTrio.ino	2026-12-04 12:37:06.915529200 +0900
-+++ b/PanoTrio.ino	2026-12-04 12:37:07.036638600 +0900
+--- a/PanoTrio.ino	2026-12-04 15:09:00.869604100 +0900
++++ b/PanoTrio.ino	2026-12-04 15:09:00.962688800 +0900
 @@ -29,7 +29,6 @@
  #include <esp_timer.h>
  #include <driver/rtc_io.h>
@@ -420,8 +420,8 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
    setBig(false, 0, TFT_WHITE); clearVib(); clearMic(); setStatus("", TFT_DARKGREY);
    gRedrawAll = true;
 diff -ru a/pano_c3ui.h b/pano_c3ui.h
---- a/pano_c3ui.h	2026-12-04 12:37:06.923535900 +0900
-+++ b/pano_c3ui.h	2026-12-04 12:37:07.044645900 +0900
+--- a/pano_c3ui.h	2026-12-04 15:09:00.879613200 +0900
++++ b/pano_c3ui.h	2026-12-04 15:09:00.969695100 +0900
 @@ -9,8 +9,10 @@
  
  // ------------------------------------------------------------------ look (same tones as the app)
@@ -451,6 +451,24 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
  static void chip(int x, int y, const char* s, bool on, uint16_t bg = 0) {   // returns nothing; right-aligned callers pass x already moved
    const int w = tw(s, fL) + 14;
    if (bg) C.fillRoundRect(x, y, w, 18, 3, bg);
+@@ -138,7 +147,7 @@
+ // ------------------------------------------------------------------ screen direction (auto from the accelerometer)
+ // rotMode 0 auto, 1 power switch at the top (rotation 2), 2 power switch at the bottom (rotation 0); prefs "c3rot".
+ // Auto: the screen's up-down axis (BMI270 Y, ROT_Y_SIGN) must lean more than 0.6 g the same way for 2.5 s; flat on a
+-// table or in a run (break-in, DPS output on) it keeps the direction it has. Unsure = rotation 2 (stand, power on top).
++// table or in a run (break-in, DPS output on) it keeps the direction it has. Unsure = rotation 0 (3.20: was 2, turned 180 at the user's request).
+ static const float ROT_Y_SIGN = 1.0f;                  // +g on Y when standing with the power switch at the bottom (rotation 0)
+ static uint8_t rotMode = 0;
+ static float gravX = 0, gravY = 0, gravZ = 0;
+@@ -158,7 +167,7 @@
+   gravX = sx / 256.0f / IMU_LSB_PER_G; gravY = sy / 256.0f / IMU_LSB_PER_G; gravZ = sz / 256.0f / IMU_LSB_PER_G;
+   if (rmt::running || (rmt::dps::ready() && rmt::dps::get().on)) { want = 255; return; }
+   const float y = gravY * ROT_Y_SIGN;
+-  const uint8_t w = (fabsf(y) > 0.6f && fabsf(y) > fabsf(gravX)) ? (y > 0 ? 0 : 2) : 255;
++  const uint8_t w = (fabsf(y) > 0.6f && fabsf(y) > fabsf(gravX)) ? (y > 0 ? 2 : 0) : 255;   // 3.20: auto turned 180 degrees (user request)
+   if (w == 255 || w == gRot) { want = 255; return; }
+   if (w != want) { want = w; since = now; return; }
+   if (now - since >= 2500) { applyRot(w); want = 255; }
 @@ -258,12 +267,14 @@
  // ------------------------------------------------------------------ screens
  static void statusBar(const char* title, bool back) {
@@ -545,9 +563,48 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
        px = x; py = y;
      }
    } else text("모터를 대면 그려져요", 119, y2 + 40, fL, DIS);
+@@ -670,6 +684,28 @@
+   rotMode = prefs.getUChar("c3rot", 0); if (rotMode > 2) rotMode = 0;
+   edSlot = 0; edFrom(rmt::nPre ? rmt::presets[0] : "");
+ }
++// 3.20: standby clock (screen dimmed, on USB or "clock on battery"). Before 3.20 the touch screen covered it on CoreS3.
++static void drawClockC3() {
++  C.fillSprite(BG);
++  char t[8] = "--:--"; const char* ap = nullptr;
++  if (gTimeOk) {
++    const uint32_t tt = gTimeLocal + (millis() - gTimeAtMs) / 1000u;
++    const int mins = (int)((tt / 60u) % 1440u); int h = mins / 60; const int m = mins % 60;
++    if (gClk12) { ap = h < 12 ? "AM" : "PM"; h %= 12; if (h == 0) h = 12; }
++    snprintf(t, sizeof(t), gClk12 ? "%d:%02d" : "%02d:%02d", h, m);
++  }
++  C.setFont(&fonts::Font7); C.setTextSize(1.6f); C.setTextDatum(middle_center); C.setTextPadding(0);
++  const int cx = ap ? W / 2 - 18 : W / 2, cy = H / 2 - 6;
++  char gh[8]; for (int i = 0; i < 8; ++i) { gh[i] = t[i] == 0 ? 0 : (t[i] == 0x3a ? 0x3a : 0x38); if (!t[i]) break; }
++  C.setTextColor(ck::GHOST); C.drawString(gh, cx, cy);
++  C.setTextColor(gTimeOk ? CY : DIS); C.drawString(t, cx, cy);
++  const int half = C.textWidth(t) / 2;
++  C.setTextSize(1);
++  if (ap) { C.setFont(&fonts::Font4); C.setTextColor(ACC); C.setTextDatum(middle_left); C.drawString(ap, cx + half + 8, cy - 22); }
++  C.setFont(&fonts::Font2); C.setTextColor(LINE); C.setTextDatum(top_left); C.drawString("PANO CHECK", 10, 8);
++  if (!gTimeOk) text("앱을 한 번 연결하면 시간이 맞춰져요", W / 2, H - 30, fL, MUTE, middle_center);
++  ck::shift(C, 30, H - 12, W - 60, 2, 40, 0, 1);
++}
+ static bool frame(bool force) {
+   if (!ready || !gActivated || ota::busy()) return false;
+   static bool was = false;
+@@ -688,6 +724,9 @@
+   { static bool ranWas = false; if (rmt::running && !ranWas && scr != BREAK && mod == M_NONE) go(BREAK); ranWas = rmt::running; }
+   touch();
+   static uint32_t last = 0;
++  { static bool clkWas = false; const bool clk = clockWanted();     // standby clock over everything (no modal / toast)
++    if (clk) { if (force || !clkWas || now - last >= 1000u) { last = now; nHits = 0; drawClockC3(); cv->pushSprite(0, 0); } clkWas = true; return true; }
++    if (clkWas) { clkWas = false; force = true; } }
+   const bool busyTouch = tDown;
+   if (!force && now - last < (busyTouch ? 40u : 160u)) return true;
+   last = now;
 diff -ru a/port_cores3.js b/port_cores3.js
---- a/port_cores3.js	2026-12-04 12:37:06.983590500 +0900
-+++ b/port_cores3.js	2026-12-04 12:37:07.117712400 +0900
+--- a/port_cores3.js	2026-12-04 15:09:00.898630500 +0900
++++ b/port_cores3.js	2026-12-04 15:09:00.988712200 +0900
 @@ -36,7 +36,8 @@
  s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
  rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
@@ -569,3 +626,12 @@ diff -ru a/port_cores3.js b/port_cores3.js
  
  // 6) setup: create the picture before the splash is drawn
  rep(`  gRot = (prefs.getUChar("rot", 1) == 3) ? 3 : 1;
+@@ -127,7 +126,7 @@
+ static bool gScrAll = true;
+ // 3.18: the CoreS3 panel is 320x240 at rotation 0 (landscape) and 240x320 at rotation 1 (portrait, USB-C down).
+ // C3_ROT picks it; every place below takes its size from the screen (portrait: picture, score, graph, buttons stacked).
+-#define C3_ROT 2
++#define C3_ROT 0   // 3.20: start upside-down from 3.19 (user request); the settings menu still picks a fixed direction
+ static int C3_W = 320, C3_H = 240;
+ static int C3_SX = 240, C3_SY = 0, C3_SW = 80, C3_SH = 135;   // score panel
+ static int C3_GX = 0, C3_GY = 137, C3_GW = 320, C3_GH = 56;   // graph
