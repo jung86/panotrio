@@ -1,9 +1,9 @@
 {
- "ver": "3.29",
- "size": 1484528,
- "sha256": "22d21a1b0308b3fb20d5e0b03449653bb5d78450434185cb929cb6a70a58d101",
- "sig": "bEILo_HaChR2xkrmZ1QVtF-r1QsCyO7UUVqyylXwO2D_wcyC_rvxSmU83s_5ILFOwqEdeYC-U2btQ0_0gc1LVQ",
+ "ver": "3.30",
+ "size": 1484720,
+ "sha256": "f7475bfc5c8001ba116ce9a277e99250f88d740491559bab45b3e9bc6db75afe",
+ "sig": "Qm-0O_xg6ve1FHRhA14R1qbEFGzp31QUclC2ZFheM4ls_DBJGU3x5e8WQZimQuIRy5xlXXgbzhEaA2YhuQ3GkA",
  "min": "3.13",
- "bin": "fw/PanoCheck-P2-3.29.app.bin",
- "note": "기울기에 따라 화면 자동 회전 · B 길게 누르면 자동/고정"
+ "bin": "fw/PanoCheck-P2-3.30.app.bin",
+ "note": "명령 연달아 보낼 때 놓치던 것 고침 · CoreS3: 길들이기 끝나면 전원공급기 출력 꺼짐 확인 · Plus2: 화면 자동 회전 기본 끔"
 }
