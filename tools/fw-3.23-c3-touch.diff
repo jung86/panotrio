@@ -1,0 +1,55 @@
+--- a/pano_c3ui.h (3.22)
++++ b/pano_c3ui.h (3.23)
+@@ -599,6 +599,7 @@
+ 
+ // ------------------------------------------------------------------ touch
+ static int tx0 = 0, ty0 = 0, tyLast = 0; static uint32_t tt0 = 0; static bool tDown = false, tDrag = false, tIgnore = false;
++static bool tDirty = false;   // 3.23: redraw now (press feedback / tap result) instead of waiting for the next 160 ms frame
+ static int hold = H_NONE; static uint32_t holdNext = 0;
+ static int findHit(int x, int y) { for (int i = nHits - 1; i >= 0; --i) { const Hit& h = hits[i]; if (x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h) return i; } return -1; }
+ static void stepBy(int dir) { mVal += dir * mStep; if (mVal < mMin) mVal = mMin; if (mVal > mMax) mVal = mMax; mVal = roundf(mVal / mStep) * mStep; }
+@@ -670,6 +671,7 @@
+     const int i = tIgnore ? -1 : findHit(d.x, d.y);
+     hold = (i >= 0 && (hits[i].id == H_MMINUS || hits[i].id == H_MPLUS)) ? hits[i].id : H_NONE; holdNext = now + 450;
+     if (hold != H_NONE) stepBy(hold == H_MPLUS ? 1 : -1);
++    tDirty = true;                                          // show the pressed button right away
+   }
+   if (tDown && d.isPressed()) {
+     if (hold != H_NONE && now >= holdNext) { stepBy(hold == H_MPLUS ? 1 : -1); holdNext = now + (now - tt0 > 2000 ? 40 : 110); }
+@@ -678,12 +680,14 @@
+     tyLast = d.y;
+   }
+   if (tDown && d.wasReleased()) {
+-    tDown = false;
++    tDown = false; tDirty = true;
+     const int dx = d.x - tx0, dy = d.y - ty0;
+     if (tIgnore) return;
+     if (hold != H_NONE) { hold = H_NONE; return; }
+     if (dx > 70 && abs(dy) < 50 && now - tt0 < 700) { back(); return; }   // swipe right = back
+-    if (!tDrag && abs(dx) < 14 && abs(dy) < 14) tap(tx0, ty0);
++    // 3.23: a tap is good if the finger lifts within 24 px, or still on the same button it pressed
++    const int i0 = findHit(tx0, ty0);
++    if (!tDrag && ((abs(dx) < 24 && abs(dy) < 24) || (i0 >= 0 && findHit(d.x, d.y) == i0))) tap(tx0, ty0);
+   }
+ }
+ 
+@@ -736,13 +740,18 @@
+   { static bool clkWas = false; const bool clk = clockWanted();     // standby clock over everything (no modal / toast)
+     if (clk) { if (force || !clkWas || now - last >= 1000u) { last = now; nHits = 0; drawClockC3(); cv->pushSprite(0, 0); } clkWas = true; return true; }
+     if (clkWas) { clkWas = false; force = true; } }
+-  const bool busyTouch = tDown;
++  if (tDirty) { tDirty = false; force = true; }
++  const bool busyTouch = tDown && (tDrag || hold != H_NONE);  // 3.23: only scrolling / hold-repeat need fast frames
+   if (!force && now - last < (busyTouch ? 40u : 160u)) return true;
+   last = now;
+   nHits = 0;
+   C.fillSprite(BG);
+   switch (scr) { case HOME: drawHome(); break; case MEAS: drawMeas(); break; case BREAK: drawBreak(); break; case EDIT: drawEdit(); break; case PSU: drawPsu(); break; case SETS: drawSets(); break; }
+   drawModal(); drawToast();
++  if (tDown && !tDrag && !tIgnore) {                       // 3.23: pressed button outline, so a touch is felt at once
++    const int i = findHit(tx0, ty0);
++    if (i >= 0) { const Hit& h = hits[i]; C.drawRoundRect(h.x, h.y, h.w, h.h, 6, CY); C.drawRoundRect(h.x + 1, h.y + 1, h.w - 2, h.h - 2, 5, CY); }
++  }
+   cv->pushSprite(0, 0);
+   return true;
+ }

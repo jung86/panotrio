@@ -1,9 +1,9 @@
 {
- "ver": "3.17",
- "size": 1536336,
- "sha256": "55eabda32900d8ab2bcf4404ead2223056d92570c38b9d91a5d013fd64d4056d",
- "sig": "77s3Atjig7TsLlUC6ctGCaOVMs9f7eoldcvTjP7Vj8m3OfJ3q86zcytjykEeewJWw-OKpnCPdq3m-GI4wJ98VQ",
+ "ver": "3.22",
+ "size": 1483648,
+ "sha256": "0b179ff630f2a0b7bfbd7b273dde22cea5d0bfe845d11e752e7c815d53e4ad27",
+ "sig": "ynPnSzfPuQB1f3PouQcmvO6FWzZvK35KQGRyIyaysuQKJcaiupXjqmFmk1f6AjG6LECxvn8D7HxPeo9OSJ03ow",
  "min": "3.13",
- "bin": "fw/PanoCheck-P2-3.17.app.bin",
- "note": "소리 모드에서 700 Hz 모터가 절반(350)으로 나오던 것 고침 (AUTO·WIDE 범위 800 Hz까지)"
+ "bin": "fw/PanoCheck-P2-3.22.app.bin",
+ "note": "숫자 뒤 어두운 8 없앰(잔상처럼 보이던 것) · 업데이트 화면 콕핏 스타일"
 }

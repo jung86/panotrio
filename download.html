@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>파노체크 다운로드 · 사용 설명서</title>
 <meta name="description" content="파노체크 안드로이드·아이폰 앱 열기와 사용 설명서">
+<meta name="theme-color" content="#04060a">
 <link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Share+Tech+Mono&display=swap">
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --mute:#5d6678; --line:#e2e6ee; --acc:#e8590c; --ok:#2b8a3e; --blue:#1971c2; --tip:#fff4e6; }
   @media (prefers-color-scheme: dark) { :root { --bg:#12151b; --card:#1b2029; --ink:#e8ebf1; --mute:#9aa3b5; --line:#2b3240; --tip:#2b2016; } }
@@ -40,12 +43,58 @@
   details p, details ul { margin:6px 0 2px; font-size:15px; }
   .hl { outline:3px solid var(--acc); outline-offset:3px; }
   #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#1971c2; color:#fff; padding:10px 16px; border-radius:10px; font-weight:700; display:none; }
+/* ===== 콕핏 테마 (설명서 2026-12-04, 앱 2026-12-04a와 같은 색·글꼴) ===== */
+:root { --bg:#04060a; --card:#0b1118; --card2:#0e1620; --ink:#e6f6ff; --mute:#7d97ab; --line:#17324a; --acc:#ff7a1a; --cy:#18f0ff; --cy2:#0aa6c2; --blue:#18f0ff; --tip:#1a0f05; --ok:#3dff9a; --mid:#ffd23a; --bad:#ff5b6b;
+  --dig:"Share Tech Mono",ui-monospace,Consolas,monospace; --hud:Orbitron,Pretendard,sans-serif; }
+body { background:radial-gradient(120% 40% at 50% -10%,#0b2233 0,transparent 60%) fixed,repeating-linear-gradient(45deg,#06090e 0 3px,#04060a 3px 6px) fixed; color:var(--ink);
+  font-family:Pretendard,-apple-system,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif; word-break:keep-all; }
+a { color:var(--cy); }
+.top { background:rgba(3,6,10,.92); border-bottom:2px solid var(--cy); box-shadow:0 2px 18px #18f0ff22; }
+.top h1 { font-weight:800; letter-spacing:.02em; background:linear-gradient(180deg,#fff,var(--cy)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+.back { background:#08111a; color:var(--cy); border:1px solid var(--cy2); border-radius:0; clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px); }
+.toc a { background:#08111a; border:1px solid var(--line); border-radius:0; color:var(--ink); clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px); }
+.toc a:hover { border-color:var(--cy2); color:var(--cy); }
+.toc a.key { background:linear-gradient(180deg,#22f4ff,#08b9d4); border-color:var(--cy); color:#001318; box-shadow:0 0 12px #18f0ff44; }
+section, .card { background:linear-gradient(var(--cy),var(--cy)) 0 0/44px 3px no-repeat,linear-gradient(180deg,var(--card2),var(--card)); border:1px solid var(--line); border-radius:0; }
+section.key { border:1px solid var(--acc); background:linear-gradient(var(--acc),var(--acc)) 0 0/44px 3px no-repeat,linear-gradient(180deg,#130d08,var(--card)); box-shadow:0 0 18px #ff7a1a18; }
+h2 { color:var(--cy); letter-spacing:.01em; }
+section.key h2 { color:var(--acc); }
+h3 { color:#bfeaff; border-left:3px solid var(--cy2); padding-left:8px; }
+.shot { border-radius:0; border:1px solid var(--cy2); box-shadow:0 0 0 1px #000,0 0 22px #18f0ff22; }
+.vid { border-radius:0; border:2px solid var(--cy2); }
+.vlist img { border-radius:0; border-color:var(--line); }
+.tip { background:#0c0f12; border:1px solid #4a2a10; border-left:3px solid var(--acc); border-radius:0; }
+.warn { color:var(--bad); }
+td, th { border-bottom:1px solid var(--line); }
+th { color:var(--cy2); font-family:var(--hud); font-size:12px; letter-spacing:.06em; }
+.chip { border-radius:0; font-family:var(--dig); font-weight:400; font-size:13px; }
+.g { background:#0b2a1a; color:var(--ok); box-shadow:inset 0 0 0 1px #1c5a3c; } .y { background:#2a2208; color:var(--mid); box-shadow:inset 0 0 0 1px #5a4a1c; }
+.r { background:#2a0b10; color:var(--bad); box-shadow:inset 0 0 0 1px #5a1c24; } .o { background:#2a1406; color:var(--acc); box-shadow:inset 0 0 0 1px #5a3014; } .c { background:#062a30; color:var(--cy); box-shadow:inset 0 0 0 1px #145a64; }
+.steps > li::before, ol.steps > li::before { border-radius:0; background:transparent; color:var(--cy); border:1px solid var(--cy); font-family:var(--hud); font-size:13px; box-shadow:0 0 8px #18f0ff44; clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px); }
+.flow div { border-radius:0; }
+code { font-family:var(--dig); background:#08111a; border:1px solid var(--line); border-radius:0; color:var(--cy); }
+.foot { color:var(--mute); }
+.hud-new { display:inline-block; font:700 11px var(--hud); letter-spacing:.08em; color:#001318; background:var(--acc); padding:1px 6px; margin-left:6px; vertical-align:2px; }
+.shots2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:12px 0 4px; }
+.shots2 figure { margin:0; } .shots2 .shot { margin:0; width:100%; } .shots2 figcaption { text-align:center; color:var(--mute); font-size:13px; margin-top:4px; }
+/* 다운로드 페이지 */
+h1 { font-family:var(--hud); letter-spacing:.04em; background:linear-gradient(180deg,#fff,var(--cy)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+.sub { color:var(--mute); }
+.pick a { border-radius:0; clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px); }
+.and { background:linear-gradient(180deg,#22f4ff,#08b9d4); color:#001318 !important; box-shadow:0 0 16px #18f0ff44; }
+.ios { background:linear-gradient(160deg,#0f1c27,#080d13); border:1px solid var(--line); }
+.btn { border-radius:0; background:linear-gradient(180deg,#ff8f3a,#ef5d00); color:#1a0800; clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px); }
+.btn.gray { background:#0e1a24; color:var(--ink); box-shadow:inset 0 0 0 1px var(--line); }
+.btn.blue { background:linear-gradient(180deg,#22f4ff,#08b9d4); color:#001318; }
+details { border-bottom:1px solid var(--line); } summary { color:#bfeaff; } summary::marker { color:var(--cy); }
+.hl { outline:2px solid var(--cy); box-shadow:0 0 20px #18f0ff33; }
+#toast { background:#04131a; color:var(--cy); border:1px solid var(--cy); border-radius:0; }
 </style>
 </head>
 <body>
 <main>
   <div style="display:flex;align-items:center;gap:14px">
-    <img src="icon-192.png" alt="" style="width:64px;height:64px;border-radius:14px">
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" style="width:64px;height:64px;flex:none;filter:drop-shadow(0 0 8px #18f0ff66)"><circle cx="32" cy="32" r="28" stroke="#17324a" stroke-width="4"/><path d="M9 42A24 24 0 1 1 55 42" stroke="#18f0ff" stroke-width="4" stroke-linecap="round"/><path d="M48 24A20 20 0 0 1 52 38" stroke="#ff7a1a" stroke-width="5" stroke-linecap="round"/><path d="M32 36 48 20" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="36" r="4" fill="#fff"/></svg>
     <div><h1>파노체크 다운로드</h1><p class="sub">모터 파노(회전수) 측정 · 휴대폰 앱 사용 설명서</p></div>
   </div>
 
@@ -84,6 +133,7 @@
       <li><b class="t">(선택) 전원공급기 DPS-150 / DPS100</b>
         휴대폰 USB-C ↔ DPS-150 <b>Micro USB(데이터선)</b>(DPS100은 PC COMM 단자)을 연결하고, 파노측정의 <b>⚡ 전원공급기 [연결]</b> → 목록에서 선택(첫 목록에 없으면 닫기 → 전체 목록). 한 번 허락하면 다음부터는 저절로 연결됩니다.
         전압·전류 설정, 정/역(릴레이), <b>🩺 모터 컨디션</b>, <b>모터클리닝</b> 자동 운전을 쓸 수 있습니다.
+        <div class="tip">홈 화면 계기판 바로 아래 <b>[전원]</b>으로 출력을 바로 켜고 끄고, <b>[방향]</b>으로 정방향·역방향을, <b>[모드]</b>로 진동·소리·진동+소리를 바꿀 수 있습니다 (역방향은 릴레이 필요).</div>
         <div class="tip">DPS-150 전원은 <b>PD 충전기(65W 이상, 20V 지원)</b>로 넣어야 12V까지 나옵니다.</div>
         <div class="tip">「전원공급기를 다른 곳에서 쓰고 있어요」가 나오면 파노체크가 다른 크롬 탭이나 홈 화면 앱에도 열려 있는 것입니다. 하나만 남기고 닫으세요.</div></li>
       <li><b class="t">(선택) 기록 백업</b>
