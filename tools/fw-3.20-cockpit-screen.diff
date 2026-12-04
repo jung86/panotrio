@@ -1,6 +1,6 @@
 diff -ru a/PanoTrio.ino b/PanoTrio.ino
---- a/PanoTrio.ino	2026-12-04 15:09:00.869604100 +0900
-+++ b/PanoTrio.ino	2026-12-04 15:09:00.962688800 +0900
+--- a/PanoTrio.ino	2026-12-04 15:23:22.469393400 +0900
++++ b/PanoTrio.ino	2026-12-04 15:23:22.544463500 +0900
 @@ -29,7 +29,6 @@
  #include <esp_timer.h>
  #include <driver/rtc_io.h>
@@ -218,7 +218,7 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
      }
    }
    static int8_t pView = -1;
-@@ -665,82 +738,97 @@
+@@ -665,82 +738,104 @@
      if (pView >= 0 && Serial) { if (scoreView) Serial.printf("SHOW score %s\n", big); else Serial.printf("SHOW pano %s\n", sBig); }
      pView = (int8_t)scoreView;
    }
@@ -266,46 +266,7 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
 -    M5.Display.setTextDatum(top_left);
 -    M5.Display.drawString(scoreView ? "PT" : "Hz", 218, 74);
 -    pUnit = (int8_t)scoreView;
-+  const bool fxTick = anim && nowMs - lastFx >= 90;
-+  if (fxTick) { lastFx = nowMs; fx = (uint8_t)((fx + 1) % 8); }
-+
-+  const bool banner = gBannerUntil && (int32_t)(gBannerUntil - nowMs) > 0;
-+  const char* stText = banner ? gBanner : sStatus;
-+  const uint16_t stCol = tone(banner ? cBanner : cStatus);
-+  char mx[16] = ""; if (gMaxHz > 0) snprintf(mx, sizeof(mx), "MAX %.1f", gMaxHz);
-+
-+  // redraw only when something on it changed
-+  static uint32_t pKey = 0;
-+  uint32_t key = 2166136261u;
-+  auto mix = [&](const void* p, size_t n) { const uint8_t* b = (const uint8_t*)p; for (size_t i = 0; i < n; ++i) { key ^= b[i]; key *= 16777619u; } };
-+  auto mixs = [&](const char* s) { mix(s, strlen(s) + 1); };
-+  mixs(big); mix(&cb, 2); mix(&scoreView, 1); mix(&hot, 1); mix(&fx, 1); mixs(sV); mixs(sM); mixs(stText); mix(&stCol, 2); mixs(mx);
-+  { const int b = gBatt; const uint8_t m = gMode, r = gRange, c = connTag(); const uint16_t lk = liveKey(); const uint16_t wl = gWinLo, wh = gWinHi;
-+    mix(&b, sizeof(b)); mix(&m, 1); mix(&r, 1); mix(&c, 1); mix(&lk, 2); mix(&wl, 2); mix(&wh, 2); }
-+  if (!all && !animChanged && key == pKey) return;
-+  pKey = key;
-+
-+  LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;
-+  if (!bigCanvasOk) M5.Display.startWrite();
-+  g.fillScreen(BG);
-+  g.setTextPadding(0); g.setTextSize(1);
-+
-+  // ---- header: mode box, range (or the live score), lamps, battery
-+  const bool lowWarn = gRange == RANGE_LOW && !winOn();
-+  const uint16_t modeCol = lowWarn ? RD : (gMode == MODE_VIB) ? OR : CY;
-+  g.fillRect(0, 0, 240, 15, PANEL); g.drawFastHLine(0, 15, 240, LINE);
-+  {
-+    const char* mn = lowWarn ? (gMode == MODE_VIB ? "VIB LOW" : gMode == MODE_MIC ? "MIC LOW" : "V+M LOW") : (gMode == MODE_BOTH ? "V+M" : kModeNames[gMode]);
-+    g.setFont(&fonts::Font0); const int w = g.textWidth(mn) + 8;
-+    if (lowWarn) g.fillRect(2, 2, w, 11, RD); else g.drawRect(2, 2, w, 11, modeCol);
-+    g.setTextDatum(top_left); g.setTextColor(lowWarn ? INK : modeCol); g.drawString(mn, 6, 4);
-+    const int x = 2 + w + 6;
-+    if (liveScoreOn()) {
-+      const uint8_t lg = gLiveG; const uint16_t cc = lg == 0 ? GOOD : lg == 1 ? WARN : lg == 2 ? RD : CY;
-+      char sc[16]; if (lg == 4) snprintf(sc, sizeof(sc), "SCORE .."); else snprintf(sc, sizeof(sc), "SCORE %u", (unsigned)gLiveS);
-+      g.setTextColor(cc); g.drawString(sc, x, 4);
-+    } else { g.setTextColor(lowWarn ? RD : MUTE); g.drawString(rangeName(), x, 4); }
-   }
+-  }
 -  // one line: vibration value, sound value and (small, right) the highest pano so far
 -  M5.Display.setFont(&fonts::Font2);
 -  M5.Display.setTextDatum(top_left);
@@ -313,7 +274,7 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
 -  if (all || strcmp(pV, sV))   { M5.Display.setTextColor(TFT_ORANGE, TFT_BLACK);    M5.Display.drawString(sV, 4, 97);    strcpy(pV, sV); }
 -  M5.Display.setTextPadding(57);                         // "M 699.9" is 53 px: ends before the MAX text (x 181..239)
 -  if (all || strcmp(pM, sM))   { M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);      M5.Display.drawString(sM, 124, 97);  strcpy(pM, sM); }
-   {
+-  {
 -    static char pMax[16] = "?";
 -    char mx[16] = "";
 -    if (gMaxHz > 0) snprintf(mx, sizeof(mx), "MAX %.1f", gMaxHz);
@@ -326,16 +287,13 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
 -      M5.Display.setFont(&fonts::Font2);
 -      strcpy(pMax, mx);
 -    }
-+    int x = 140;
-+    x = lamp(g, x, 4, "BT", bleConn, CY);
-+    lamp(g, x, 4, "USB", usbLink, CY);
-+    batt(g, 204, 4, gBatt);
-+    char b[6]; if (gBatt >= 0) snprintf(b, sizeof(b), "%d", gBatt); else strcpy(b, "--");
-+    g.setFont(&fonts::Font0); g.setTextDatum(top_right); g.setTextColor(MUTE); g.drawString(b, 239, 4);
-   }
+-  }
++  const bool fxTick = anim && nowMs - lastFx >= 90;
++  if (fxTick) { lastFx = nowMs; fx = (uint8_t)((fx + 1) % 8); }
  
 -  const bool banner = gBannerUntil && (int32_t)(gBannerUntil - millis()) > 0;
--  const char* stText = banner ? gBanner : sStatus;
++  const bool banner = gBannerUntil && (int32_t)(gBannerUntil - nowMs) > 0;
+   const char* stText = banner ? gBanner : sStatus;
 -  const uint16_t stCol = banner ? cBanner : cStatus;
 -  if (all || strcmp(pStatus, stText) || pcStatus != stCol) {
 -    M5.Display.fillRect(0, 116, 240, 19, stCol);
@@ -344,11 +302,60 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
 -    M5.Display.setTextPadding(0);
 -    M5.Display.drawString(stText, 120, 117);
 -    strcpy(pStatus, stText); pcStatus = stCol;
--  }
++  const uint16_t stCol = tone(banner ? cBanner : cStatus);
++  char mx[16] = ""; if (gMaxHz > 0) snprintf(mx, sizeof(mx), "MAX %.1f", gMaxHz);
++
++  // redraw only when something on it changed
++  static uint32_t pKey = 0;
++  uint32_t key = 2166136261u;
++  auto mix = [&](const void* p, size_t n) { const uint8_t* b = (const uint8_t*)p; for (size_t i = 0; i < n; ++i) { key ^= b[i]; key *= 16777619u; } };
++  auto mixs = [&](const char* s) { mix(s, strlen(s) + 1); };
++  mixs(big); mix(&cb, 2); mix(&scoreView, 1); mix(&hot, 1); mix(&fx, 1); mixs(sV); mixs(sM); mixs(stText); mix(&stCol, 2); mixs(mx);
++  { const int b = gBatt; const uint8_t m = gMode, r = gRange, c = connTag(); const uint16_t lk = liveKey(); const uint16_t wl = gWinLo, wh = gWinHi;
++    mix(&b, sizeof(b)); mix(&usb, 1); mix(&m, 1); mix(&r, 1); mix(&c, 1); mix(&lk, 2); mix(&wl, 2); mix(&wh, 2); }
++  if (!all && !animChanged && key == pKey) return;
++  pKey = key;
++
++  LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;
++  if (!bigCanvasOk) M5.Display.startWrite();
++  g.fillScreen(BG);
++  g.setTextPadding(0); g.setTextSize(1);
++
++  // ---- header: mode box, range (or the live score), lamps, battery
++  const bool lowWarn = gRange == RANGE_LOW && !winOn();
++  const uint16_t modeCol = lowWarn ? RD : (gMode == MODE_VIB) ? OR : CY;
++  g.fillRect(0, 0, 240, 18, PANEL); g.drawFastHLine(0, 18, 240, LINE);   // 3.20b: bigger header text (Font2), filled mode box
++  {
++    const char* mn = lowWarn ? (gMode == MODE_VIB ? "VIB LOW" : gMode == MODE_MIC ? "MIC LOW" : "V+M LOW") : (gMode == MODE_BOTH ? "V+M" : kModeNames[gMode]);
++    g.setFont(&fonts::Font2); const int w = g.textWidth(mn) + 10;
++    g.fillRect(1, 1, w, 16, modeCol);
++    g.setTextDatum(top_left); g.setTextColor(lowWarn ? INK : BG); g.drawString(mn, 6, 1);
++    const int x = 1 + w + 6;
++    if (liveScoreOn()) {
++      const uint8_t lg = gLiveG; const uint16_t cc = lg == 0 ? GOOD : lg == 1 ? WARN : lg == 2 ? RD : CY;
++      char sc[16]; if (lg == 4) snprintf(sc, sizeof(sc), "SCORE .."); else snprintf(sc, sizeof(sc), "SCORE %u", (unsigned)gLiveS);
++      g.setTextColor(cc); g.drawString(sc, x, 1);
++    } else { g.setTextColor(lowWarn ? RD : INK); g.drawString(rangeName(), x, 1); }
+   }
 -  M5.Display.endWrite();
++  {
++    const char* ln = bleConn ? "BT" : usbLink ? "USB" : "";        // only the link that is on
++    const bool chg = usb;                                           // on USB power = charging (green battery + bolt)
++    if (ln[0]) { g.setFont(&fonts::Font2); const int lw = g.textWidth(ln); const int lx = (chg ? 180 : 190) - lw;
++      g.fillCircle(lx - 7, 9, 3, CY); g.setTextDatum(top_left); g.setTextColor(CY); g.drawString(ln, lx, 1); }
++    batt(g, 196, 5, gBatt);
++    if (chg) {
++      g.drawRect(196, 5, 15, 8, GOOD); g.fillRect(211, 7, 2, 4, GOOD);
++      g.fillRect(198, 7, (11 * (gBatt < 0 ? 0 : gBatt > 100 ? 100 : gBatt)) / 100, 4, GOOD);
++      g.fillTriangle(190, 2, 186, 10, 190, 9, WARN); g.fillTriangle(189, 8, 193, 8, 188, 16, WARN);
++    }
++    char b[6]; if (gBatt >= 0) snprintf(b, sizeof(b), "%d", gBatt); else strcpy(b, "--");
++    g.setFont(&fonts::Font2); g.setTextDatum(top_right); g.setTextColor(INK); g.drawString(b, 239, 1);
++  }
++
 +  // ---- rev lights (scale: the search range, rounded up to 100 Hz)
 +  float scaleMax = ceilf(rangeMax() / 100.0f) * 100.0f; if (scaleMax < 100) scaleMax = 100;
-+  shift(g, 3, 18, 234, 3, 16, (int)lroundf(16.0f * (bigHz > scaleMax ? 1.0f : bigHz / scaleMax)));
++  shift(g, 3, 21, 234, 3, 16, (int)lroundf(16.0f * (bigHz > scaleMax ? 1.0f : bigHz / scaleMax)));
 +
 +  // ---- big value (pano or score); above gHotHz red and shaking
 +  {
@@ -356,20 +363,21 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
 +    static const int8_t kDy[8] = { 0, -2, 1, -1, 2, 0, -1, 1 };
 +    const int dx = anim ? kDx[fx] : 0, dy = anim ? kDy[fx] : 0;
 +    const uint16_t col = hot ? ((fx & 1) ? (uint16_t)0xFA20 : RD) : cb;
-+    seg(g, big, 236 + dx, 26 + dy, 1.2f, col);
++    seg(g, big, 236 + dx, 28 + dy, 1.2f, col);
 +  }
 +  // unit and max in the left column
 +  g.setFont(&fonts::Font4); g.setTextDatum(top_left);
 +  g.setTextColor(scoreView ? cb : OR); g.drawString(scoreView ? "PT" : "Hz", 4, 28);
 +  g.setFont(&fonts::Font0); g.setTextColor(MUTE);
-+  if (scoreView) { g.drawString("PANO", 4, 62); g.setTextColor(INK); g.drawString(sBig, 4, 73); }
-+  else if (gMaxHz > 0) { char t[12]; snprintf(t, sizeof(t), "%.1f", gMaxHz); g.drawString("MAX", 4, 62); g.setTextColor(INK); g.drawString(t, 4, 73); }
++  g.setFont(&fonts::Font2);
++  if (scoreView) { g.drawString("PANO", 4, 56); g.setTextColor(INK); g.drawString(sBig, 4, 71); }
++  else if (gMaxHz > 0) { char t[12]; snprintf(t, sizeof(t), "%.1f", gMaxHz); g.drawString("MAX", 4, 56); g.setTextColor(INK); g.drawString(t, 4, 71); }
 +
 +  // ---- vibration / sound
 +  panel(g, 3, 91, 115, 18, LINE); panel(g, 122, 91, 115, 18, LINE);
-+  g.setFont(&fonts::Font0); g.setTextDatum(top_left);
-+  g.setTextColor(OR); g.drawString("VIB", 8, 96);
-+  g.setTextColor(CY); g.drawString("MIC", 127, 96);
++  g.setFont(&fonts::Font2); g.setTextDatum(top_left);
++  g.setTextColor(OR); g.drawString("VIB", 8, 92);
++  g.setTextColor(CY); g.drawString("MIC", 127, 92);
 +  g.setFont(&fonts::Font2); g.setTextDatum(top_right); g.setTextColor(INK);
 +  g.drawString(sV[0] == 'V' && sV[1] == ' ' ? sV + 2 : sV, 114, 92);
 +  g.drawString(sM[0] == 'M' && sM[1] == ' ' ? sM + 2 : sM, 233, 92);
@@ -384,7 +392,16 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
    gRedrawAll = false;
  }
  
-@@ -2188,7 +2276,7 @@
+@@ -1735,7 +1830,7 @@
+   }
+ }
+ // shown even before the phone sent the time ("--:--" until the app connects once)
+-static bool clockWanted() { return gClk && gDimmed && gActivated && (usb || gClkBat); }
++static bool clockWanted() { return gDimmed && gActivated && (usb || (gClk && gClkBat)); }   // 3.20: charging = always the clock
+ static void drawClock(bool first) {
+   static int lastMin = -1;
+   if (!gTimeOk) {                                        // no time yet: the stick has no clock chip
+@@ -2188,7 +2283,7 @@
    prefs.begin("panotrio", false);
    gRot = (prefs.getUChar("rot", 1) == 3) ? 3 : 1;
    M5.Display.setRotation(gRot);
@@ -393,7 +410,7 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
    loadUserSettings();
    M5.Display.setBrightness(gBright);
    const uint32_t splashT0 = millis();
-@@ -2197,15 +2285,7 @@
+@@ -2197,15 +2292,7 @@
    loadActivation();
    gMode  = (PanoMode)(prefs.getUChar("mode", (uint8_t)MODE_BOTH) % 3);
    gRange = (PanoRange)(prefs.getUChar("range", (uint8_t)RANGE_AUTO) % 3);
@@ -410,7 +427,7 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
    chime::start(prefs);                                     // start-up sound, plays in the background
  
    M5.BtnB.setHoldThresh(1000);
-@@ -2245,7 +2325,7 @@
+@@ -2245,7 +2332,7 @@
      bootLine(2, psramFound() ? "RAM  PSRAM" : "RAM  internal", TFT_WHITE);
      delay(2500);
    }
@@ -420,8 +437,8 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
    setBig(false, 0, TFT_WHITE); clearVib(); clearMic(); setStatus("", TFT_DARKGREY);
    gRedrawAll = true;
 diff -ru a/pano_c3ui.h b/pano_c3ui.h
---- a/pano_c3ui.h	2026-12-04 15:09:00.879613200 +0900
-+++ b/pano_c3ui.h	2026-12-04 15:09:00.969695100 +0900
+--- a/pano_c3ui.h	2026-12-04 15:23:22.476399800 +0900
++++ b/pano_c3ui.h	2026-12-04 15:23:22.551469900 +0900
 @@ -9,8 +9,10 @@
  
  // ------------------------------------------------------------------ look (same tones as the app)
@@ -469,7 +486,7 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
    if (w == 255 || w == gRot) { want = 255; return; }
    if (w != want) { want = w; since = now; return; }
    if (now - since >= 2500) { applyRot(w); want = 255; }
-@@ -258,12 +267,14 @@
+@@ -258,12 +267,24 @@
  // ------------------------------------------------------------------ screens
  static void statusBar(const char* title, bool back) {
    int x = 8;
@@ -483,11 +500,21 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
    if (gBatt >= 0) snprintf(b, sizeof(b), "%d%%", gBatt); else strcpy(b, "--%");
 -  text(b, r, 11, fL, MUTE, middle_right); r -= tw(b, fL) + 8;
 +  text(b, r, 11, fL, MUTE, middle_right); r -= tw(b, fL) + 6;
-+  ck::batt(C, r - 18, 7, gBatt); r -= 26;
++  {                                                       // 3.20: charging = green battery + bolt (AXP2101, read once a second)
++    static uint32_t chkAt = 0; static bool chg = false;
++    if (!chkAt || millis() - chkAt >= 1000u) { chkAt = millis() | 1; chg = usb || M5.Power.isCharging() == m5::Power_Class::is_charging; }
++    if (chg) {
++      C.drawRect(r - 18, 7, 15, 8, GOOD); C.fillRect(r - 3, 9, 2, 4, GOOD);
++      C.fillRect(r - 16, 9, (11 * (gBatt < 0 ? 0 : gBatt > 100 ? 100 : gBatt)) / 100, 4, GOOD);
++      const int bx = r - 30;                              // bolt
++      C.fillTriangle(bx + 4, 4, bx, 12, bx + 4, 11, WARN); C.fillTriangle(bx + 3, 10, bx + 7, 10, bx + 2, 19, WARN);
++      r -= 38;
++    } else { ck::batt(C, r - 18, 7, gBatt); r -= 26; }
++  }
    if (rmt::enabled()) {
      const uint8_t ns = rmt::netState; const int rs = ns >= 2 ? WiFi.RSSI() : -127;
      const int bars = ns < 2 ? 0 : rs >= -55 ? 4 : rs >= -67 ? 3 : rs >= -78 ? 2 : 1;
-@@ -271,7 +282,8 @@
+@@ -271,7 +292,8 @@
      r -= 30;
      if (ns >= 3) { const char* s = ns == 3 ? "원격" : "원격 거절"; text(s, r, 11, fL, ns == 3 ? GOOD : BAD, middle_right); const int w2 = tw(s, fL); C.fillCircle(r - w2 - 6, 11, 3, ns == 3 ? GOOD : BAD); r -= w2 + 16; }
    }
@@ -497,7 +524,7 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
  }
  
  static void drawHome() {
-@@ -289,10 +301,10 @@
+@@ -289,10 +311,10 @@
    for (int i = 0; i < 4; ++i) {
      const int x = 8 + (i % 2) * 156, y = 26 + (i / 2) * 106, w = 148, h = 98;
      const bool hot = (i == 1 && rmt::running) || (i == 2 && rmt::dps::ready() && s.on);
@@ -511,7 +538,7 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
      else wrap(sub[i], x + 14, y + h - 40, w - 24, 17, 2, fM, i == 1 && rmt::running ? ACC : MUTE);
      hit(x, y, w, h, H_TILE, i);
    }
-@@ -301,20 +313,22 @@
+@@ -301,20 +323,22 @@
  static void drawMeas() {
    statusBar("파노 측정", true);
    const float hz = liveNow(); const uint32_t now = millis();
@@ -526,7 +553,7 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
 -  int cx = 302; const char* rn = rangeName(); cx -= chipW(rn); chip(cx, 29, rn, false, gRange == RANGE_LOW && !winOn() ? BAD : 0); hit(cx - 4, 24, chipW(rn) + 8, 28, H_RANGE);
 -  cx -= chipW(modeName(gMode)) + 5; chip(cx, 29, modeName(gMode), false); hit(cx - 4, 24, chipW(modeName(gMode)) + 8, 28, H_MODE);
 +  int cx = 302; const char* rn = rangeName(); cx -= chipW(rn); chip(cx, 39, rn, false, gRange == RANGE_LOW && !winOn() ? BAD : 0); hit(cx - 4, 34, chipW(rn) + 8, 28, H_RANGE);
-+  cx -= chipW(modeName(gMode)) + 5; chip(cx, 39, modeName(gMode), false); hit(cx - 4, 34, chipW(modeName(gMode)) + 8, 28, H_MODE);
++  cx -= chipW(modeName(gMode)) + 5; chip(cx, 39, modeName(gMode), false, CY2); hit(cx - 4, 34, chipW(modeName(gMode)) + 8, 28, H_MODE);
    char t[48];
 -  font(fN56); C.setTextDatum(baseline_left); C.setTextColor(hz > 0 ? INK : DIS);
    if (hz > 0) snprintf(t, sizeof(t), "%.1f", hz); else strcpy(t, "---.-");
@@ -545,7 +572,7 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
    // status in Korean
    const char* st = sStatus; const char* ko = "";
    if (!st[0]) ko = hz > 0 ? "측정 중" : "모터를 기다려요";
-@@ -327,7 +341,7 @@
+@@ -327,7 +351,7 @@
    else if (!strncmp(st, "NO MIC", 6) || !strncmp(st, "MIC:", 4)) ko = "마이크 오류";
    else if (!strncmp(st, "MATCH?", 6) || !strncmp(st, "MIC WEAK", 8) || !strncmp(st, "CLOSE", 5)) ko = "소리가 약해요";
    else ko = "측정 중";
@@ -554,7 +581,7 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
    // score
    uint8_t g = 255, sc = 0;
    if (liveScoreOn()) { g = gLiveG; sc = gLiveS; } else if (gCndG <= 2 && gCndAt && now - gCndAt < 600000u) { g = gCndG; sc = gCndS; } else if (gLastG <= 2 && gLastGAt && now - gLastGAt < 600000u) { g = gLastG; sc = gLastS; }
-@@ -349,7 +363,7 @@
+@@ -349,7 +373,7 @@
        const float v = hist[(histAt + 120 - histN + k) % 120]; const int x = gx + (120 - histN + k) * gw / 119;
        if (v <= 0) { px = -1; continue; }
        int y = gy + gh - (int)((v - (mid - half)) / (2 * half) * gh); y = y < gy ? gy : y > gy + gh ? gy + gh : y;
@@ -563,7 +590,7 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
        px = x; py = y;
      }
    } else text("모터를 대면 그려져요", 119, y2 + 40, fL, DIS);
-@@ -670,6 +684,28 @@
+@@ -670,6 +694,28 @@
    rotMode = prefs.getUChar("c3rot", 0); if (rotMode > 2) rotMode = 0;
    edSlot = 0; edFrom(rmt::nPre ? rmt::presets[0] : "");
  }
@@ -592,7 +619,7 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
  static bool frame(bool force) {
    if (!ready || !gActivated || ota::busy()) return false;
    static bool was = false;
-@@ -688,6 +724,9 @@
+@@ -688,6 +734,9 @@
    { static bool ranWas = false; if (rmt::running && !ranWas && scr != BREAK && mod == M_NONE) go(BREAK); ranWas = rmt::running; }
    touch();
    static uint32_t last = 0;
@@ -603,8 +630,8 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
    if (!force && now - last < (busyTouch ? 40u : 160u)) return true;
    last = now;
 diff -ru a/port_cores3.js b/port_cores3.js
---- a/port_cores3.js	2026-12-04 15:09:00.898630500 +0900
-+++ b/port_cores3.js	2026-12-04 15:09:00.988712200 +0900
+--- a/port_cores3.js	2026-12-04 15:23:22.482405300 +0900
++++ b/port_cores3.js	2026-12-04 15:23:22.557475500 +0900
 @@ -36,7 +36,8 @@
  s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
  rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')

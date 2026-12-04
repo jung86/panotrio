@@ -1,9 +1,9 @@
 {
  "ver": "3.20",
- "size": 1073664,
- "sha256": "22f5c6e3b95905e59d81ce5b48cb89696816e6d1ec2d3db2f3fe63d972e5ce9a",
- "sig": "gLp11t_a7QiFUwyq9RGR2SYW2XnoOouV4YDmGXiBXo_d7Q-QaVPs2V3MMABuaGYP34L0jN4ABsOzGNZbsS0WJA",
+ "size": 1073472,
+ "sha256": "fe625ea321333c62b00ad69d460204bbabb1244ba82d4eb934162aa1c1daf95a",
+ "sig": "F_PHCAOMM8UfIsLV7jfaA0tKCd2yuAyzdt_9ec-9t5cteB_NwOYIj9S-yjgNo2r74q5_1JRVqc1aph3t6ImmEw",
  "min": "3.13",
  "bin": "fw/PanoCheck-3.20.app.bin",
- "note": "화면을 앱 콕핏 스타일로 (큰 디지털 숫자·불빛 줄·새 시작 화면)"
+ "note": "화면을 앱 콕핏 스타일로 (큰 디지털 숫자·불빛 줄·새 시작 화면) · 충전 표시 · 충전 중 대기하면 시계"
 }
