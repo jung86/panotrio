@@ -1,0 +1,20 @@
+--- a/pano_remote.h
++++ b/pano_remote.h
+@@ -602,7 +602,7 @@
+     if (reWifi.exchange(false) && begun) { WiFi.disconnect(); begun = false; }
+     if (reqScan.exchange(false)) { doScan(begun); if (begun && WiFi.status() != WL_CONNECTED) begun = false; continue; }
+     if (!enabled()) { if (begun) { WiFi.disconnect(true); begun = false; } netState = 0; continue; }
+-    if (!begun) { WiFi.mode(WIFI_STA); WiFi.setSleep(false); WiFi.setAutoReconnect(true); WiFi.begin(ssid, pass); begun = true; netState = 1; last = 0; offSince = millis(); }
++    if (!begun) { WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.begin(ssid, pass); begun = true; netState = 1; last = 0; offSince = millis(); }
+     if (WiFi.status() != WL_CONNECTED) {
+       netState = 1;
+       if (!offSince) offSince = millis();
+@@ -733,7 +733,7 @@
+   char pg[96] = "";
+   const int i = pageSel;
+   if (scanSt == 2 && i >= 0 && i < (int)scanN) { char hx[65]; hexOf((const uint8_t*)nets[i].ssid, strlen(nets[i].ssid), hx); snprintf(pg, sizeof(pg), ";RWP=%d.%d.%d.%s", i, (int)nets[i].rssi, nets[i].lock ? 1 : 0, hx); }
+-  snprintf(o, cap, ";BMV=PWR%02X%02X;RM=1;RMS=%d;RMN=%u;RMR=%d;RMD=%d;RWS=%u.%u%s", enabled() ? 1 : 0, (unsigned)netState.load(), (int)running.load(), (int)dps::ready(), (unsigned)scanSt.load(), (unsigned)scanN.load(), pg);
++  snprintf(o, cap, ";BMV=PWR%02X%02X;RM=1;RMS=%d;RMN=%u;RMR=%d;RMD=%d;RWS=%u.%u%s", (unsigned)pwrOn, (unsigned)pwrOff, enabled() ? 1 : 0, (unsigned)netState.load(), (int)running.load(), (int)dps::ready(), (unsigned)scanSt.load(), (unsigned)scanN.load(), pg);
+ }
+ static bool busy() { return running; }
+ static void serialLine(const char* s) {                   // RM ssid|pass|key  /  RM OFF  /  RM  (status)  /  RM STOP
