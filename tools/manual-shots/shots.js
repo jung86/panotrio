@@ -1,4 +1,4 @@
-// 설명서 그림(manual/*.jpg) 다시 찍기: 저장소 폴더에서 python3 -m http.server 8765, 그다음 node tools/manual-shots/shots.js
+// 설명서 그림(manual/*.jpg) 다시 찍기 (콕핏 화면, 2026-12-04): 저장소 폴더에서 python3 -m http.server 8765, 그다음 node tools/manual-shots/shots.js
 // 가짜 스틱·DPS는 tools/guide-video/sim.js를 씀. 결과는 manual/에 바로 저장.
 const path = require('path');
 const { open, quickStick, quickDps } = require('../guide-video/lib');
@@ -28,11 +28,23 @@ function seed() {
   ck.sort((a, b) => b.t - a.t); recs.sort((a, b) => b.t - a.t);
   return { 'panocheck-condchk': JSON.stringify(ck), 'panotrio-recs': JSON.stringify(recs), 'panotrio-motors': JSON.stringify(M.map(m => m.n)), 'panotrio-motor': M[0].n };
 }
+const vshot = async (p, name, y = 0) => {     // 폰 화면 한 장 (아래 고정 조작대가 보이게)
+  await p.addStyleTag({ content: '#toast{display:none!important}' });
+  await p.evaluate(y => scrollTo(0, y), y); await p.waitForTimeout(400);
+  await p.screenshot({ path: path.join(OUT, name + '.jpg'), quality: 88, type: 'jpeg' }); console.log('saved', name);
+};
+const pickMtype = async (p, k = 'hyper') => {          // 파노측정 들어갈 때 모터 종류 창 · 측정 전 확인 창
+  const b = p.locator(`.askOv [data-k="${k}"]`); if (await b.count()) await b.click();
+  await p.waitForTimeout(1500);
+  const go = p.locator('.pcOv .pcGo'); if (await go.count()) await go.click();
+  await p.waitForTimeout(300);
+};
 (async () => {
-  // 홈 · 설치 · 업데이트 창 · 문제 보내기 창 (스틱 연결 전)
+  // 홈 · 업데이트 창 · 문제 보내기 창 (스틱 연결 전)
   let S = await open('shots', { record: false });
   let p = S.p; await S.wait(2500);
-  await shot(p, '#home', 'home');
+  await shot(p, '#homeHud', 'home-standby');
+  await vshot(p, 'home');
   await p.click('#tileFw'); await p.waitForSelector('#fwMenu'); await S.wait(600);
   await shot(p, '#fwMenu > div', 'fw-menu');
   if (await p.locator('#fmUsb').count()) {                 // 앱 안 케이블 설치 창 (안드로이드 크롬)
@@ -45,39 +57,49 @@ function seed() {
   await shot(p, '#repOv > div', 'report');
   await S.close();
 
-  // 파노측정 · 전원공급기 · 컨디션 · 기록
+  // 파노측정 · 전원공급기 · 컨디션 · 기록 · 홈 계기판
   S = await open('shots', { record: false, seed: seed() }); p = S.p;
   await quickStick(S);
-  await p.click('#tileMeasure'); await S.wait(800);
+  await p.click('#tileMeasure'); await S.wait(600); await pickMtype(p);
   await quickDps(S);
-  await p.evaluate(() => { const i = document.getElementById('psuV'); i.value = '2'; i.dispatchEvent(new Event('change')); });
-  await p.evaluate(() => { SIM.vset = 2.0; setInterval(() => { SIM.run = 0; }, 50); });   // 시간이 지나도 속도가 안 오르게 (그래프 평평)
+  await p.evaluate(() => { const i = document.getElementById('psuV'); i.value = '3'; i.dispatchEvent(new Event('change')); });
+  await p.evaluate(() => { SIM.vset = 3.0; setInterval(() => { SIM.run = 0; }, 50); });   // 시간이 지나도 속도가 안 오르게 (그래프 평평)
   await p.locator('#psuOut').click(); await S.wait(64000);   // 60초 그래프가 다 차도록
+  await vshot(p, 'm-screen');
   await shot(p, '#bigCard', 'm-big');
+  await shot(p, '#mDock', 'm-dock');
   await shot(p, cardOf(p, '#segMode'), 'm-mode');
   await shot(p, cardOf(p, '#chart'), 'm-chart');
   await shot(p, '#psuCard', 'm-psu');
-  await p.locator('#psuOut').click(); await S.wait(2500);
+  await p.evaluate(() => { location.hash = '#home'; }); await S.wait(1500);
+  await shot(p, '#homeHud', 'home-meas');                    // 재는 중: 계기판 대신 큰 숫자
+  await p.evaluate(() => { location.hash = '#measure'; }); await S.wait(600);
+  await p.locator('#psuOut').click(); await S.wait(4500);
+  await p.evaluate(() => { location.hash = '#home'; }); await S.wait(3500);
+  await shot(p, '#homeHud', 'home-live');                    // 멈춘 뒤: 계기판 + 마지막 값
+  await p.evaluate(() => { location.hash = '#measure'; }); await S.wait(800);
+  await p.evaluate(() => { const i = document.getElementById('psuV'); i.value = '2'; i.dispatchEvent(new Event('change')); SIM.vset = 2.0; });
   await p.locator('#ckDur').selectOption('15');
-  await p.locator('#ckTag button[data-t="2"]').click(); await S.wait(9000);
+  await p.locator('#ckTag button[data-t="2"]').click(); await S.wait(800);
+  { const go = p.locator('.pcOv .pcGo'); if (await go.count()) await go.click(); }
+  await S.wait(8500);
   await shot(p, '#condCard', 'm-cond-run');
-  await p.waitForFunction(() => !ck && document.getElementById('ckRes').textContent.trim().length > 0, null, { timeout: 60000 }); await S.wait(1500);
+  await p.waitForFunction(() => document.getElementById('ckRes').textContent.trim().length > 0 && !/멈추기/.test(document.getElementById('condCard').textContent), null, { timeout: 60000 }); await S.wait(1500);
   await shot(p, '#condCard', 'm-cond');
   await shot(p, cardOf(p, '#btnCsv'), 'm-recs');
   await p.evaluate(() => { location.hash = '#home'; }); await S.wait(600);
   await p.click('#tileBook'); await S.wait(1500);
-  await p.addStyleTag({ content: '#toast{display:none!important}' }); await p.screenshot({ path: path.join(OUT, 'm-book.jpg'), quality: 88, type: 'jpeg' }); console.log('saved m-book');
+  await vshot(p, 'm-book');
   await S.close();
 
   // 모터클리닝 · 길들이기 · 설정
   S = await open('shots', { record: false }); p = S.p;
   await quickStick(S);
   await p.click('#tileClean'); await S.wait(1200);
-  await p.evaluate(() => scrollTo(0, 0)); await p.addStyleTag({ content: '#toast{display:none!important}' }); await S.wait(200);
-  await p.screenshot({ path: path.join(OUT, 'clean.jpg'), quality: 88, type: 'jpeg', clip: { x: 0, y: 0, width: 390, height: 765 } }); console.log('saved clean');
+  await vshot(p, 'clean');
   await p.evaluate(() => { location.hash = '#breakin'; }); await S.wait(1200);
-  await p.evaluate(() => scrollTo(0, 0)); await p.addStyleTag({ content: '#toast{display:none!important}' }); await S.wait(200);
-  await p.screenshot({ path: path.join(OUT, 'breakin.jpg'), quality: 88, type: 'jpeg', clip: { x: 0, y: 0, width: 390, height: 765 } }); console.log('saved breakin');
+  await vshot(p, 'breakin');
+  await p.evaluate(() => { document.querySelectorAll('#breakin details.fold, details.fold').forEach(d => d.open = true); }); await S.wait(300);
   await p.evaluate(() => { location.hash = '#settings'; }); await S.wait(1500);
   if (await p.locator('#nickCard').isVisible()) { await p.fill('#nickIn', '야멍멍'); await shot(p, '#nickCard', 'set-name'); }
   await shot(p, p.locator('#vWt').locator('xpath=ancestor::div[contains(@class,"set-row")][1]'), 'set-wait');
