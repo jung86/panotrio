@@ -1,9 +1,9 @@
 {
- "ver": "3.21",
- "size": 1483488,
- "sha256": "41df1c2c2aaa5c81eb522faba46a693d0f3d12102e05cb9c25343fdf13d77f4e",
- "sig": "AiGf7Tduxx_8Pud6LdrwOziUmvFo-wn5IVTS7tf-4oqnc4VIL16np3XTpZvUnF9qRsNFK1lpJhT4fa0xVeJYuw",
+ "ver": "3.22",
+ "size": 1483648,
+ "sha256": "0b179ff630f2a0b7bfbd7b273dde22cea5d0bfe845d11e752e7c815d53e4ad27",
+ "sig": "ynPnSzfPuQB1f3PouQcmvO6FWzZvK35KQGRyIyaysuQKJcaiupXjqmFmk1f6AjG6LECxvn8D7HxPeo9OSJ03ow",
  "min": "3.13",
- "bin": "fw/PanoCheck-P2-3.21.app.bin",
- "note": "3.20과 같은 콕핏 화면 · 충전 표시 · 충전 중 대기하면 시계 (번호만 올림: CoreS3 시험판 3.20이 업데이트되게)"
+ "bin": "fw/PanoCheck-P2-3.22.app.bin",
+ "note": "숫자 뒤 어두운 8 없앰(잔상처럼 보이던 것) · 업데이트 화면 콕핏 스타일"
 }

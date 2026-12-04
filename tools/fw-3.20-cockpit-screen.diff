@@ -1,6 +1,6 @@
 diff -ru a/PanoTrio.ino b/PanoTrio.ino
---- a/PanoTrio.ino	2026-12-04 15:23:22.469393400 +0900
-+++ b/PanoTrio.ino	2026-12-04 15:23:22.544463500 +0900
+--- a/PanoTrio.ino	2026-12-04 15:51:28.605269800 +0900
++++ b/PanoTrio.ino	2026-12-04 15:51:28.682340400 +0900
 @@ -29,7 +29,6 @@
  #include <esp_timer.h>
  #include <driver/rtc_io.h>
@@ -14,7 +14,7 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
  
  static const char* const APP_NAME = "PanoCheck";
 -static const char* const APP_VER  = "3.19";
-+static const char* const APP_VER  = "3.20";
++static const char* const APP_VER  = "3.22";
  
  enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
  enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
@@ -92,7 +92,7 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
 +  for (; s[n] && n < sizeof(gh) - 1; ++n) gh[n] = (s[n] == '.' || s[n] == ':') ? s[n] : (s[n] == ' ' ? ' ' : '8');
 +  gh[n] = 0;
 +  g.setFont(&fonts::Font7); g.setTextSize(size); g.setTextDatum(top_right); g.setTextPadding(0);
-+  g.setTextColor(GHOST); g.drawString(gh, xr, y);
++  (void)gh;                                              // 3.22: no unlit "8"s behind the digits (looked like an afterimage)
 +  g.setTextColor(col); g.drawString(s, xr, y);
 +  g.setTextSize(1);
 +}
@@ -401,7 +401,63 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
  static void drawClock(bool first) {
    static int lastMin = -1;
    if (!gTimeOk) {                                        // no time yet: the stick has no clock chip
-@@ -2188,7 +2283,7 @@
+@@ -1818,6 +1913,31 @@
+ 
+ // ---- firmware update screen; while it runs nothing else happens
+ static uint32_t otaClock() { return millis(); }
++// 3.22: update screen in the cockpit look, whole screen (CoreS3 320x240 too, no touch buttons)
++static void otaDraw(int pc, bool restart, bool waiting, bool first) {
++  using namespace ck;
++  LovyanGFX& g = M5.getDisplay(0);                       // the real screen (CoreS3: not the 240x135 picture)
++  const int W = g.width(), H = g.height(); const bool big = W >= 300 || H >= 200;
++  const int barY = H * 52 / 100, barH = big ? 14 : 10;
++  g.startWrite();
++  g.setTextPadding(0); g.setTextSize(1);
++  if (first) {
++    g.fillScreen(BG);
++    g.setFont(&fonts::Orbitron_Light_24); g.setTextDatum(middle_center); g.setTextColor(CY);
++    g.drawString("UPDATING", W / 2, H * 22 / 100);
++    char t[32]; snprintf(t, sizeof(t), "v%s  >  v%s", APP_VER, ota::ver);
++    g.setFont(&fonts::Font2); g.setTextColor(MUTE); g.drawString(t, W / 2, H * 38 / 100);
++  }
++  g.fillRect(0, barY - 2, W, H - barY + 2, BG);
++  shift(g, W * 8 / 100, barY, W * 84 / 100, barH, 24, pc * 24 / 100);
++  char p[32]; snprintf(p, sizeof(p), "%d%%", pc);
++  g.setFont(&fonts::Font4); g.setTextDatum(middle_center); g.setTextColor(restart ? GOOD : INK);
++  g.drawString(p, W / 2, barY + barH + (big ? 30 : 16));
++  const char* st = restart ? "OK - RESTARTING" : waiting ? "waiting for phone" : "keep phone close";
++  g.setFont(&fonts::Font2); g.setTextColor(restart ? GOOD : waiting ? OR : MUTE);
++  g.drawString(st, W / 2, H - (big ? 22 : 10));
++  g.endWrite();
++}
+ static bool otaStep(uint32_t now) {
+   if (!ota::clockFn) ota::clockFn = otaClock;
+   ota::Err can = ota::E_NONE;
+@@ -1837,22 +1957,7 @@
+   const int pc = restart ? 100 : ota::percent();
+   static bool lastWait = false;
+   if (ota::waiting() != lastWait) { lastWait = ota::waiting(); shown = shown >= 0 ? 1000 : shown; }   // redraw the line
+-  if (pc != shown) {
+-    if (shown < 0) {
+-      M5.Display.fillScreen(TFT_BLACK);
+-      M5.Display.setFont(&fonts::Font4); M5.Display.setTextDatum(middle_center); M5.Display.setTextPadding(0);
+-      M5.Display.setTextColor(TFT_CYAN, TFT_BLACK); M5.Display.drawString("UPDATING", 120, 30);
+-      M5.Display.setFont(&fonts::Font2); M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
+-      char t[24]; snprintf(t, sizeof(t), "v%s -> v%s", APP_VER, ota::ver); M5.Display.drawString(t, 120, 56);
+-      M5.Display.drawRect(18, 74, 204, 20, TFT_WHITE);
+-    }
+-    shown = pc;
+-    M5.Display.fillRect(20, 76, 2 * pc, 16, restart ? TFT_GREEN : TFT_CYAN);
+-    M5.Display.setFont(&fonts::Font2); M5.Display.setTextDatum(middle_center); M5.Display.setTextColor(TFT_WHITE, TFT_BLACK); M5.Display.setTextPadding(200);
+-    char p[28]; snprintf(p, sizeof(p), restart ? "OK - RESTARTING" : ota::waiting() ? "%d%%  waiting for phone" : "%d%%  keep phone close", pc);
+-    M5.Display.drawString(p, 120, 114);
+-    M5.Display.setTextPadding(0);
+-  }
++  if (pc != shown) { otaDraw(pc, restart, ota::waiting(), shown < 0); shown = pc; }
+   if (restart) {
+     if (Serial) Serial.printf("OTA OK %s -> restart\n", ota::ver);
+     delay(1200);
+@@ -2188,7 +2293,7 @@
    prefs.begin("panotrio", false);
    gRot = (prefs.getUChar("rot", 1) == 3) ? 3 : 1;
    M5.Display.setRotation(gRot);
@@ -410,7 +466,7 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
    loadUserSettings();
    M5.Display.setBrightness(gBright);
    const uint32_t splashT0 = millis();
-@@ -2197,15 +2292,7 @@
+@@ -2197,15 +2302,7 @@
    loadActivation();
    gMode  = (PanoMode)(prefs.getUChar("mode", (uint8_t)MODE_BOTH) % 3);
    gRange = (PanoRange)(prefs.getUChar("range", (uint8_t)RANGE_AUTO) % 3);
@@ -427,7 +483,7 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
    chime::start(prefs);                                     // start-up sound, plays in the background
  
    M5.BtnB.setHoldThresh(1000);
-@@ -2245,7 +2332,7 @@
+@@ -2245,7 +2342,7 @@
      bootLine(2, psramFound() ? "RAM  PSRAM" : "RAM  internal", TFT_WHITE);
      delay(2500);
    }
@@ -437,8 +493,8 @@ diff -ru a/PanoTrio.ino b/PanoTrio.ino
    setBig(false, 0, TFT_WHITE); clearVib(); clearMic(); setStatus("", TFT_DARKGREY);
    gRedrawAll = true;
 diff -ru a/pano_c3ui.h b/pano_c3ui.h
---- a/pano_c3ui.h	2026-12-04 15:23:22.476399800 +0900
-+++ b/pano_c3ui.h	2026-12-04 15:23:22.551469900 +0900
+--- a/pano_c3ui.h	2026-12-04 15:51:28.612276600 +0900
++++ b/pano_c3ui.h	2026-12-04 15:51:28.688345900 +0900
 @@ -9,8 +9,10 @@
  
  // ------------------------------------------------------------------ look (same tones as the app)
@@ -590,7 +646,7 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
        px = x; py = y;
      }
    } else text("모터를 대면 그려져요", 119, y2 + 40, fL, DIS);
-@@ -670,6 +694,28 @@
+@@ -670,8 +694,29 @@
    rotMode = prefs.getUChar("c3rot", 0); if (rotMode > 2) rotMode = 0;
    edSlot = 0; edFrom(rmt::nPre ? rmt::presets[0] : "");
  }
@@ -606,8 +662,6 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
 +  }
 +  C.setFont(&fonts::Font7); C.setTextSize(1.6f); C.setTextDatum(middle_center); C.setTextPadding(0);
 +  const int cx = ap ? W / 2 - 18 : W / 2, cy = H / 2 - 6;
-+  char gh[8]; for (int i = 0; i < 8; ++i) { gh[i] = t[i] == 0 ? 0 : (t[i] == 0x3a ? 0x3a : 0x38); if (!t[i]) break; }
-+  C.setTextColor(ck::GHOST); C.drawString(gh, cx, cy);
 +  C.setTextColor(gTimeOk ? CY : DIS); C.drawString(t, cx, cy);
 +  const int half = C.textWidth(t) / 2;
 +  C.setTextSize(1);
@@ -617,9 +671,13 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
 +  ck::shift(C, 30, H - 12, W - 60, 2, 40, 0, 1);
 +}
  static bool frame(bool force) {
-   if (!ready || !gActivated || ota::busy()) return false;
+-  if (!ready || !gActivated || ota::busy()) return false;
++  if (!ready || !gActivated) return false;
++  if (ota::busy()) return true;                           // 3.22: the update screen (otaDraw) owns the display; no old A / B buttons
    static bool was = false;
-@@ -688,6 +734,9 @@
+   if (!cv) {
+     loadFonts();
+@@ -688,6 +733,9 @@
    { static bool ranWas = false; if (rmt::running && !ranWas && scr != BREAK && mod == M_NONE) go(BREAK); ranWas = rmt::running; }
    touch();
    static uint32_t last = 0;
@@ -630,14 +688,14 @@ diff -ru a/pano_c3ui.h b/pano_c3ui.h
    if (!force && now - last < (busyTouch ? 40u : 160u)) return true;
    last = now;
 diff -ru a/port_cores3.js b/port_cores3.js
---- a/port_cores3.js	2026-12-04 15:23:22.482405300 +0900
-+++ b/port_cores3.js	2026-12-04 15:23:22.557475500 +0900
+--- a/port_cores3.js	2026-12-04 15:51:28.618283000 +0900
++++ b/port_cores3.js	2026-12-04 15:51:28.693350700 +0900
 @@ -36,7 +36,8 @@
  s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
  rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
  
 -rep('static const char* const APP_VER  = "3.19";', 'static const char* const APP_VER  = "3.19";   // S3, Plus2 and CoreS3')
-+rep('static const char* const APP_VER  = "3.20";', 'static const char* const APP_VER  = "3.20";   // S3, Plus2 and CoreS3')
++rep('static const char* const APP_VER  = "3.22";', 'static const char* const APP_VER  = "3.22";   // S3, Plus2 and CoreS3')
 +rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
  
  // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
