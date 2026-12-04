@@ -1,9 +1,9 @@
 {
- "ver": "3.18",
+ "ver": "3.19",
  "size": 1130160,
- "sha256": "e0e88452052b6e84c44efc8a6c7e5f1abe87b2fef4770e7776170c2f590c0e75",
- "sig": "gDXNwQzJXgtn7KcuOBjNgrD0ehbrljq53IVues2hutsS_s0BySLYScFf6mEcjpE-0RDmIoMyb7b7hGaHtxJ6iw",
+ "sha256": "2f2f00484c458b570abd3700e4eed1d9554e5bff4dab06d1d6e15a614f58a6ae",
+ "sig": "2E-4kpQDCWRNfAAEGnxgpbRP6XGX0SDEN0Ndey9BpF1z0JY0LmlLikhZTo8aKAJg2YIoLo2p2bALyFhbvjbbXg",
  "min": "3.13",
- "bin": "fw/PanoCheck-3.18.app.bin",
- "note": "펌웨어 시작음(블로우밸브 소리, S3·CoreS3) 추가 · CoreS3 새 화면·원격 길들이기"
+ "bin": "fw/PanoCheck-3.19.app.bin",
+ "note": "펌웨어 시작음(블로우밸브 소리) 추가 · CoreS3 전원공급기 자동 연결"
 }

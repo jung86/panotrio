@@ -1,9 +1,9 @@
 {
- "ver": "3.18",
- "size": 2102928,
- "sha256": "2b7f5ed6536cc606382b757d6e4dd8803e46a79d3217cf687105ce923648d9c9",
- "sig": "NwynL7jvNCQaKaCrQyMl1Y6FA5ktlKQbRIYq_vXkA6v1kWe7nwjIV6_7oB3hvhtSw9CsqrG7gr8RF7TfzL-8pg",
+ "ver": "3.19",
+ "size": 2102960,
+ "sha256": "9ea903735c5eb7e718e9d2a4280859381dcaa0fdbf95927d814e09165ebaaa76",
+ "sig": "T04W5zyOMN5V83B2Ibpi_RgaZLmuOCqeYMaYfpIUVH-KtZIzrA1M_B3a_vYIgdY7umiqPF96v7QsDnGlm1SgoQ",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.18.app.bin",
- "note": "펌웨어 시작음(블로우밸브 소리, S3·CoreS3) 추가 · CoreS3 새 화면·원격 길들이기"
+ "bin": "fw/PanoCheck-C3-3.19.app.bin",
+ "note": "CoreS3: 전원공급기(DPS-150)를 USB-C에 꽂으면 바로 연결 · 릴레이 합선 방지 · 시작음(블로우밸브, S3·CoreS3)"
 }

@@ -1,0 +1,90 @@
+diff -u ../build-chime/PanoTrio/PanoTrio.ino ../build-dpsauto/PanoTrio/PanoTrio.ino
+--- ../build-chime/PanoTrio/PanoTrio.ino	2026-12-04 08:02:11.497502300 +0900
++++ ../build-dpsauto/PanoTrio/PanoTrio.ino	2026-12-04 09:43:11.307513500 +0900
+@@ -47,7 +47,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.18";
++static const char* const APP_VER  = "3.19";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -162,7 +162,7 @@
+ static uint8_t  gDir = 0;                                // 0 forward, 1 reverse
+ static bool     gRelayKeepPower = false;                 // 3.18 CoreS3 remote: the 5 V bus stays on (USB host), relay pins stay driven
+ // 3.18 CoreS3 remote break-in (pano_remote.h); stubs on the other sticks
+-static void rmtY(const uint8_t* v, size_t len); static void rmtZ(uint8_t v); static void rmtInfo(char* o, size_t n); static bool rmtBusy(); static bool rmtActive();
++static void rmtY(const uint8_t* v, size_t len); static void rmtZ(uint8_t v); static void rmtInfo(char* o, size_t n); static bool rmtBusy(); static bool rmtActive(); static bool rmtStayOn();
+ static void rmtButton(); static void rmtSerial(const char* s); static bool rmtScreen(bool force); static bool rmtAvail();
+ static uint8_t  gOffMin = 10;                            // stick turns off after this many idle minutes (0 = never)
+ static bool     gSave   = true;                          // slower CPU while no motor is running
+@@ -1394,7 +1394,7 @@
+     if (!pause && gMicPause.load()) gMicAskMs = now;
+     gMicPause.store(pause);
+   }
+-  if (gOffMin && !usb && !rmtActive()) {                                 // never on USB; with the phone app connected after 20 min (or the set time if longer)
++  if (gOffMin && !usb && !rmtStayOn()) {                                 // never on USB; with the phone app connected after 20 min (or the set time if longer)
+     const uint32_t offMs = (uint32_t)(appConn() && gOffMin < 20 ? 20 : gOffMin) * 60000u;
+     if (idle >= offMs) { if (Serial) Serial.printf("AUTO OFF\n"); powerOffNow(); gActiveMs = millis(); }
+     else if (idle + 10000 >= offMs) {                    // last 10 s: warn on the status bar
+@@ -2146,6 +2146,7 @@
+ static void rmtInfo(char* o, size_t n) { rmt::info(o, n); }
+ static bool rmtBusy() { return rmt::busy(); }
+ static bool rmtActive() { return rmt::active(); }
++static bool rmtStayOn() { return rmt::stayOn(); }
+ static void rmtButton() { rmt::stationButton(); }
+ static void rmtSerial(const char* s) { rmt::serialLine(s); }
+ static void rmtSetup() { rmt::setup(); c3ui::begin(); }
+@@ -2159,6 +2160,7 @@
+ static void rmtInfo(char* o, size_t n) { if (n) o[0] = 0; }
+ static bool rmtBusy() { return false; }
+ static bool rmtActive() { return false; }
++static bool rmtStayOn() { return false; }
+ static void rmtButton() {}
+ static void rmtSerial(const char*) {}
+ static void rmtSetup() {}
+Common subdirectories: ../build-chime/PanoTrio/build and ../build-dpsauto/PanoTrio/build
+diff -u ../build-chime/PanoTrio/pano_remote.h ../build-dpsauto/PanoTrio/pano_remote.h
+--- ../build-chime/PanoTrio/pano_remote.h	2026-12-03 17:30:44.628068100 +0900
++++ ../build-dpsauto/PanoTrio/pano_remote.h	2026-12-04 10:02:36.836504200 +0900
+@@ -618,7 +618,8 @@
+   { const esp_task_wdt_config_t w = { 5000, 0, true }; esp_task_wdt_reconfigure(&w); }   // stop watching IDLE0: a TLS handshake in rnet (seconds of ECDSA on core 0) starves it and the watchdog rebooted the CoreS3
+   xTaskCreatePinnedToCore(netTask, "rnet", 10240, nullptr, 1, nullptr, 0);
+ }
+-static bool active() { return dps::host || running; }   // keep the CoreS3 awake (no auto off, no slow CPU)
++static bool active() { return dps::host || running; }   // keep the CPU fast (USB host)
++static bool stayOn() { return dps::isOpen || running; }  // 3.19: no auto off while a supply is plugged in or a program runs
+ static void loop(uint32_t now) {
+   if (yPending.exchange(false)) applyY();
+   if (infoDirty.exchange(false)) bleUpdateInfo(true);
+@@ -631,13 +632,19 @@
+   // the computer was taken off USB-C (DPS plugged in instead): decide again after 3 s without it
+   { static uint32_t goneAt = 0;
+     if (usbPlan == 2 && !dps::host) { if (HWCDC::isPlugged()) goneAt = 0; else if (!goneAt) goneAt = now; else if (now - goneAt > 3000) { goneAt = 0; usbPlan = 0; dps::pcSeen = false; if (Serial) Serial.printf("RM: computer gone from USB-C\n"); } } }
+-  if (!dps::host && usbPlan == 0 && now > 3000 && (enabled() || wantHost || M5.Power.getVBUSVoltage() > 4300)) {
++  // 3.19: always (not only in remote mode / on the supply screens), so a DPS-150 plugged into USB-C connects by itself
++  if (!dps::host && usbPlan == 0 && now > 3000) {
+     if (HWCDC::isPlugged()) { usbPlan = 2; dps::pcSeen = true; showBanner("USB PC: DPS OFF", 0xFA20, 3000); if (Serial) Serial.printf("RM: computer on USB-C, no DPS host\n"); }
+     else {
+       usbPlan = 1;
+       const bool extBus = M5.Power.getVBUSVoltage() > 4300;   // DinBase / Grove 5 V in
++      // 3.19: the 5 V bus (relay board) goes on with the USB host: hold both relay inputs at the released level first.
++      // Floating inputs on a powered board can pull in one relay only, which shorts the supply (+ to -).
++      { const int idle = gRelayHigh ? LOW : HIGH;
++        digitalWrite(RELAY_PIN_A, idle); digitalWrite(RELAY_PIN_B, idle); pinMode(RELAY_PIN_A, OUTPUT); pinMode(RELAY_PIN_B, OUTPUT); }
+       gRelayKeepPower = true;
+       dps::begin(extBus);
++      if (gDir) applyDir(gDir); else gRelayInit = true;
+       if (!extBus) showBanner("NO 5V IN: BATTERY", 0xFA20, 4000);
+     }
+   }
+@@ -646,7 +653,7 @@
+       while (t != h && k < mx) { b[k++] = dps::tun[t]; t = (uint16_t)((t + 1) & 2047); }
+       dps::tunT = t; dpsNotify(b, k); } }
+   { static bool was = false; const bool r = dps::ready(); if (r != was) { was = r; bleUpdateInfo(true); } }
+-  { static bool was = false; const bool o = dps::isOpen; if (o != was) { was = o; showBanner(o ? "DPS CONNECTED" : "DPS DISCONNECTED", o ? TFT_BLUE : 0xC800, 2500); if (!o && running) stopRun("전원공급기 USB가 빠졌어요"); } }
++  { static bool was = false; const bool o = dps::isOpen; if (o != was) { was = o; gActiveMs = millis(); showBanner(o ? "DPS CONNECTED" : "DPS DISCONNECTED", o ? TFT_BLUE : 0xC800, 2500); if (!o && running) stopRun("전원공급기 USB가 빠졌어요"); } }
+   { static uint8_t was = 0; const uint8_t s = netState; if (s != was) { was = s;
+       if (s == 3) showBanner("REMOTE ONLINE", TFT_BLUE, 2000); else if (s == 4) showBanner("REMOTE: ID TAKEN", 0xC800, 4000); bleUpdateInfo(true); } }
+ }
