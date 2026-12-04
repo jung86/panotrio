@@ -1,0 +1,187 @@
+--- orig/PanoTrio.ino	2026-12-04 15:42:59.663149696 +0000
++++ PanoTrio/PanoTrio.ino	2026-12-04 15:43:08.911709309 +0000
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.29";
++static const char* const APP_VER  = "3.30";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -1279,14 +1279,15 @@
+ // ============================================================================ screen direction (3.29, Plus2)
+ // Auto: gravity on the screen's up-down axis (landscape: the stick's short side) must lean more than 0.6 g the
+ // same way, and more than along the long side, for 1.5 s; flat on a table or standing on its end it keeps the
+-// direction it has. B held: auto -> fixed (turned over) -> fixed (turned back) -> auto. prefs "arot" (default 1).
++// direction it has. B held: auto -> fixed (turned over) -> fixed (turned back) -> auto. prefs "arot" (default 0 since
++// 3.30: the axis sign is not checked on a real Plus2 yet, so auto is only on after the user picks it with B held).
+ // The accelerometer ring (+-4 g, 8192 LSB/g, raw chip axes) is averaged over its newest 256 samples (~0.13 s),
+ // which cancels the motor vibration. S3 and CoreS3 keep what they had (ROT_AUTO_HW 0).
+ static const bool  ROT_AUTO_HW = PANO_P2;
+ static const int   ROT_AXIS    = 0;       // raw MPU6886 axis along the screen's up-down in landscape
+ static const int   ROT_LONG    = 1;       // raw axis along the long side
+ static const float ROT_SIGN    = -1.0f;       // +g on ROT_AXIS when rotation 1 is the right way up
+-static uint8_t gRotAuto  = 1;
++static uint8_t gRotAuto  = 0;
+ static uint8_t gRotHolds = 0;
+ static float   gGrav[3]  = { 0, 0, 0 };
+ static bool gravRead() {
+@@ -1568,7 +1569,24 @@
+ #define PANO_OTA_UUID  "7a1e0006-5c1b-4f2e-9d3a-50a0b0c0d0e1"   // firmware update (pano_ota.h)
+ static BLECharacteristic *bleStat = nullptr, *bleText = nullptr, *bleInfo = nullptr, *bleOta = nullptr;
+ static BLEServer* bleSrv = nullptr;
+-static std::atomic<int>  bleCmd{ -1 };
++// 3.30: two-byte commands wait in a small ring. It was one slot, so a second command right after the first
++// (app [다시 재기] = 'R' AUTO then 'X') overwrote it before loop() saw it and the range stayed LOW.
++static volatile int bleCmdQ[8]; static volatile uint8_t bleCmdH = 0, bleCmdT = 0;
++static portMUX_TYPE bleCmdMux = portMUX_INITIALIZER_UNLOCKED;
++static void bleCmdPut(int c) {
++  portENTER_CRITICAL(&bleCmdMux);
++  const uint8_t h = bleCmdH, n = (uint8_t)((h + 1) & 7);
++  if (n != bleCmdT) { bleCmdQ[h] = c; bleCmdH = n; }      // full (8 waiting): the newest is dropped
++  portEXIT_CRITICAL(&bleCmdMux);
++}
++static int bleCmdGet() {
++  int c = -1;
++  portENTER_CRITICAL(&bleCmdMux);
++  const uint8_t t = bleCmdT;
++  if (t != bleCmdH) { c = bleCmdQ[t]; bleCmdT = (uint8_t)((t + 1) & 7); }
++  portEXIT_CRITICAL(&bleCmdMux);
++  return c;
++}
+ static volatile uint8_t gSetId = 0; static volatile uint16_t gSetVal = 0; static std::atomic<bool> gSetPending{ false };
+ static char gNameIn[18] = ""; static std::atomic<bool> gNamePending{ false }; static bool gNameSerial = false;   // 'N' from the app, handled in loop()
+ static char gBname[17] = "";                             // Bluetooth name the user picked (empty = stick ID)
+@@ -1613,7 +1631,7 @@
+       rmtY(v, len);
+     } else if (len >= 4 && v[0] == 'P') {          // setting: 'P', id, value (16 bit)
+       gSetId = (uint8_t)v[1]; gSetVal = (uint8_t)v[2] | ((uint8_t)v[3] << 8); gSetPending = true;
+-    } else if (len >= 2) bleCmd = ((uint8_t)v[0] << 8) | (uint8_t)v[1];
++    } else if (len >= 2) bleCmdPut(((uint8_t)v[0] << 8) | (uint8_t)v[1]);
+   }
+ }
+ class PanoCmdCb : public BLECharacteristicCallbacks {
+@@ -1758,8 +1776,7 @@
+     if (!bleConn) { gWinPending = false; gWinDisc = true; }
+     if (Serial) Serial.printf("USB link off\n");
+   }
+-  const int c = bleCmd.exchange(-1);
+-  if (c >= 0) {
++  for (int c = bleCmdGet(); c >= 0; c = bleCmdGet()) {   // 3.30: every waiting command, in order
+     markActive();
+     const int kind = c >> 8, val = c & 0xFF;
+     if (!gUnlocked) { if (Serial) Serial.printf("LOCKED: '%c' ignored\n", kind); }
+@@ -2345,7 +2362,7 @@
+   prefs.begin("panotrio", false);
+   gRot = (prefs.getUChar("rot", 1) == 3) ? 3 : 1;
+   M5.Display.setRotation(gRot);
+-  gRotAuto = ROT_AUTO_HW && prefs.getUChar("arot", 1) ? 1 : 0;
++  gRotAuto = ROT_AUTO_HW && prefs.getUChar("arot", 0) ? 1 : 0;   // 3.30: default off
+   bootShow(0, 0);                                           // 3.20 cockpit start screen (was the picture)
+   loadUserSettings();
+   M5.Display.setBrightness(gBright);
+--- orig/pano_remote.h	2026-12-04 15:42:59.663260696 +0000
++++ PanoTrio/pano_remote.h	2026-12-04 15:43:43.785588369 +0000
+@@ -103,6 +103,10 @@
+ static uint8_t rx[512]; static size_t rxN = 0;
+ static uint32_t openedAt = 0, lastData = 0;
+ static uint8_t curAddr = 0; static std::atomic<bool> reopening{ false };   // 3.27: stalled link -> reopen (not shown as unplugged)
++// 3.30: "output off" must reach the supply. A run that ends while the link is stuck or unplugged sends OFF into
++// nothing; offPending keeps asking (after every reopen / replug) until a full status read says the output is off.
++static std::atomic<bool> offPending{ false }; static volatile uint32_t offReqAt = 0, allAt = 0;
++static float pendOvp = 0, pendOcp = 0;                     // supply limits to put back with it (0 = none)
+ static uint16_t vid = 0, pid = 0;
+ static std::atomic<uint8_t> stage{ 0 };                 // for the screen: 0 waiting, 1 device seen, 2 not a serial device, 3 claim failed, 4 open, 5 open but no answer
+ 
+@@ -119,6 +123,7 @@
+   else if (reg == R_ALL && n >= 110) {
+     st.vin = f32(d); st.vset = f32(d + 4); st.iset = f32(d + 8); st.v = f32(d + 12); st.i = f32(d + 16); st.p = f32(d + 20); st.temp = f32(d + 24);
+     st.ovp = f32(d + 76); st.ocp = f32(d + 80); st.on = d[107] == 1; st.prot = d[108]; st.cc = d[109] == 0;
++    allAt = millis();                                     // 3.30: a full read (it carries the real output state)
+   }
+   st.t = millis(); lastData = st.t;
+   portEXIT_CRITICAL(&mux);
+@@ -160,7 +165,12 @@
+ static void ask(uint8_t reg) { uint8_t z = 0; send(0xA1, reg, &z, 1); }
+ static void setV(float v) { if (v > 12.0f) v = 12.0f; if (v < 0) v = 0; setF(R_V, v); }
+ static void setI(float a) { if (a > 5.0f) a = 5.0f; setF(R_I, a); }
+-static void out(bool on) { setB(R_OUT, on ? 1 : 0); portENTER_CRITICAL(&mux); st.on = on; portEXIT_CRITICAL(&mux); }
++static void out(bool on) { if (on) { offPending = false; pendOvp = pendOcp = 0; } setB(R_OUT, on ? 1 : 0); portENTER_CRITICAL(&mux); st.on = on; portEXIT_CRITICAL(&mux); }
++static void offSure(float ovp, float ocp) {               // 3.30: output off now, and again until the supply confirms it
++  if (ovp > 0) { pendOvp = ovp; pendOcp = ocp; }
++  offReqAt = millis(); offPending = true;
++  out(false); offPending = true;                          // (out() clears it only for "on")
++}
+ 
+ static void cbIn(usb_transfer_t* t) {
+   if (t->status == USB_TRANSFER_STATUS_COMPLETED && t->actual_num_bytes) onBytes(t->data_buffer, t->actual_num_bytes);
+@@ -264,6 +274,15 @@
+       continue;
+     }
+     if (lastHello == 0 || (now - lastData > 3000 && now - lastHello > 3000)) { lastHello = now ? now : 1; hello(); }
++    if (offPending && (int32_t)(allAt - offReqAt) > 300 && now - openedAt > 300) {   // 3.30: a status read came after the last OFF
++      portENTER_CRITICAL(&mux); const bool on = st.on; portEXIT_CRITICAL(&mux);
++      if (on) { offReqAt = now; setB(R_OUT, 0); if (Serial) Serial.printf("DPS still on: OFF again\n"); }
++      else {
++        offPending = false;
++        if (pendOvp > 0) { setF(R_OVP, pendOvp); setF(R_OCP, pendOcp); pendOvp = pendOcp = 0; }
++        if (Serial) Serial.printf("DPS off confirmed\n");
++      }
++    }
+     if (now - lastPoll >= 1000) { lastPoll = now; uint8_t z = 0; uint8_t f[8] = { 6, 0xF1, 0xA1, R_ALL, 1, z, (uint8_t)((R_ALL + 1) & 255) }; if (uxQueueMessagesWaiting(q) < 4) xQueueSend(q, f, 0); }
+     if (!outBusy) {
+       uint8_t f[32];
+@@ -355,11 +374,21 @@
+ }
+ static void say(const char* m, bool good) { strncpy(msg, m, sizeof(msg) - 1); msg[sizeof(msg) - 1] = 0; msgGood = good; msgAt = millis(); if (Serial) Serial.printf("RM %s\n", m); }
+ static bool alive() { return !stopReq && running; }
++static uint32_t lostAt = 0;                               // 3.30: supply not answering since (0 = fine)
+ static bool nap(uint32_t ms) {                            // sleep; false when the run must end
+   const uint32_t t0 = millis();
+   while (millis() - t0 < ms) {
+     if (!alive()) return false;
+-    if (!dps::ready()) { say("전원공급기 연결이 끊겼어요", false); stopReq = true; return false; }
++    if (!dps::ready()) {                                  // 3.30: wait up to 12 s for the 3.27 reopen before giving up
++      if (!lostAt) lostAt = millis() | 1;
++      if (!dps::isOpen && !dps::reopening && millis() - lostAt > 1500) { say("전원공급기 연결이 끊겼어요", false); stopReq = true; return false; }
++      if (millis() - lostAt > 12000) { say("전원공급기 연결이 끊겼어요", false); stopReq = true; return false; }
++      vTaskDelay(pdMS_TO_TICKS(50)); continue;
++    }
++    if (lostAt) {                                         // back: send what the run had set (frames may have been lost)
++      lostAt = 0; say("전원공급기 다시 연결됨", true);
++      dps::setI(prog.amp); dps::setV(lastV); if (phase == 1 || phase == 3) dps::out(true); else dps::out(false);
++    }
+     const auto s = dps::get();
+     if (s.prot) { static const char* P[] = { "", "OVP", "OCP", "OPP", "OTP", "LVP", "REP" }; char t[64]; snprintf(t, sizeof(t), "전원공급기 보호 동작: %s", s.prot < 7 ? P[s.prot] : "?"); say(t, false); stopReq = true; return false; }
+     vTaskDelay(pdMS_TO_TICKS(50));
+@@ -438,7 +467,7 @@
+   return hz;
+ }
+ static void finish() {                                    // like the app's cleanStop
+-  dps::out(false); offAt = millis();
++  dps::offSure(saveOvp, saveOcp); offAt = millis(); lostAt = 0;   // 3.30: repeated until the supply says it is off
+   vTaskDelay(pdMS_TO_TICKS(100));
+   if (saveOvp > 0) { dps::setF(dps::R_OVP, saveOvp); dps::setF(dps::R_OCP, saveOcp); saveOvp = saveOcp = 0; }
+   if (gDir != 0) { vTaskDelay(pdMS_TO_TICKS(MOTOR_STOP_MS)); reqDir = 0; }
+@@ -446,7 +475,8 @@
+   phase = 0; si = -1; running = false; stopReq = false;
+ }
+ static void runTask(void*) {
+-  phase = 5; kCyc = 0; histN = 0; curDir = gDir; t0Run = millis();
++  phase = 5; kCyc = 0; histN = 0; curDir = gDir; t0Run = millis(); lostAt = 0;
++  dps::offPending = false; dps::pendOvp = dps::pendOcp = 0;   // 3.30: an old OFF retry must not undo this run's limits
+   char t[120];
+   do {
+     if (!dps::ready()) { say("전원공급기가 연결돼 있지 않아요", false); break; }
+--- orig/pano_c3ui.h	2026-12-04 15:42:59.663292198 +0000
++++ PanoTrio/pano_c3ui.h	2026-12-04 15:43:43.788798453 +0000
+@@ -660,7 +660,7 @@
+     } break;
+     case H_PV: { const auto s = rmt::dps::get(); openStep(P_V, 0, "출력 전압", rmt::dps::ready() ? s.vset : psV, 0.0f, 12.0f, 0.05f, 2, "V"); } break;
+     case H_PI: { const auto s = rmt::dps::get(); openStep(P_I, 0, "전류 제한", rmt::dps::ready() ? s.iset : psI, 0.1f, 5.0f, 0.1f, 1, "A"); } break;
+-    case H_POUT: { const auto s = rmt::dps::get(); rmt::dps::out(!s.on); toast(s.on ? "출력을 껐어요" : "출력을 켰어요"); } break;
++    case H_POUT: { const auto s = rmt::dps::get(); if (s.on) rmt::dps::offSure(0, 0); else rmt::dps::out(true); toast(s.on ? "출력을 껐어요" : "출력을 켰어요"); } break;
+     case H_PDIR: psuDir(h.arg); break;
+     case H_MOPT: onModal(h.arg); break;
+     case H_MMINUS: stepBy(-1); break;
