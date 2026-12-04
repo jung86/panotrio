@@ -1,9 +1,9 @@
 {
- "ver": "3.19",
- "size": 1130160,
- "sha256": "2f2f00484c458b570abd3700e4eed1d9554e5bff4dab06d1d6e15a614f58a6ae",
- "sig": "2E-4kpQDCWRNfAAEGnxgpbRP6XGX0SDEN0Ndey9BpF1z0JY0LmlLikhZTo8aKAJg2YIoLo2p2bALyFhbvjbbXg",
+ "ver": "3.20",
+ "size": 1073472,
+ "sha256": "fe625ea321333c62b00ad69d460204bbabb1244ba82d4eb934162aa1c1daf95a",
+ "sig": "F_PHCAOMM8UfIsLV7jfaA0tKCd2yuAyzdt_9ec-9t5cteB_NwOYIj9S-yjgNo2r74q5_1JRVqc1aph3t6ImmEw",
  "min": "3.13",
- "bin": "fw/PanoCheck-3.19.app.bin",
- "note": "펌웨어 시작음(블로우밸브 소리) 추가 · CoreS3 전원공급기 자동 연결"
+ "bin": "fw/PanoCheck-3.20.app.bin",
+ "note": "화면을 앱 콕핏 스타일로 (큰 디지털 숫자·불빛 줄·새 시작 화면) · 충전 표시 · 충전 중 대기하면 시계"
 }

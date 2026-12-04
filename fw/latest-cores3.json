@@ -1,9 +1,9 @@
 {
- "ver": "3.19",
- "size": 2102960,
- "sha256": "9ea903735c5eb7e718e9d2a4280859381dcaa0fdbf95927d814e09165ebaaa76",
- "sig": "T04W5zyOMN5V83B2Ibpi_RgaZLmuOCqeYMaYfpIUVH-KtZIzrA1M_B3a_vYIgdY7umiqPF96v7QsDnGlm1SgoQ",
+ "ver": "3.20",
+ "size": 2054080,
+ "sha256": "0c0291e7a319229ccb1b1f13264e1537d80788ec1d133d3e7d835163ec0eb5de",
+ "sig": "3tp8phPqdnDGEtuCAWpKO7r_W6qfloLWSnKs_dMlPgwqK3wc-fZBFp01yTMsJI83oip9VrIZiK8uavTIUaIJnQ",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.19.app.bin",
- "note": "CoreS3: 전원공급기(DPS-150)를 USB-C에 꽂으면 바로 연결 · 릴레이 합선 방지 · 시작음(블로우밸브, S3·CoreS3)"
+ "bin": "fw/PanoCheck-C3-3.20.app.bin",
+ "note": "CoreS3 화면을 앱 콕핏 스타일로 (큰 디지털 숫자·불빛 줄·새 시작 화면) · 충전 표시 · 충전 중 대기하면 시계 · 대기 시계 다시 나옴 · 기본 화면 방향 180도 반대"
 }
