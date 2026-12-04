@@ -1,9 +1,9 @@
 {
- "ver": "3.22",
- "size": 2054112,
- "sha256": "8e973737803ecf3d617e3a31d8cac43b2e844f129e7d06d235acdfcd609eb11f",
- "sig": "NAV-ajih6GILNF_MW-n16FYDnLzyrs-NVsZs3N548gR9CFNHvPWpJiVIYiF8cRLxUydOeVVPQMCeZECEKhhWtQ",
+ "ver": "3.23",
+ "size": 2054240,
+ "sha256": "3140f28f73deb5a962c47299bb58e9d8e8e8e081debd5c2ec87575d4fdcad7f2",
+ "sig": "v1Cp586hRJrvyUO79ij77cB342DzQ2aPmHedhD6BXm4GiiNJyKcpWGt1ta3VqTD-BdSAnxCC4Eyg4ZGiIiBojw",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.22.app.bin",
- "note": "CoreS3: 숫자 뒤 어두운 8 없앰(잔상처럼 보이던 것) · 업데이트 화면 콕핏 스타일 (전체 화면, A·B 버튼 없음)"
+ "bin": "fw/PanoCheck-C3-3.23.app.bin",
+ "note": "CoreS3: 터치감 개선 (누르면 바로 테두리 표시, 탭 후 바로 화면 갱신, 손가락이 조금 움직여도 탭으로 인정)"
 }
