@@ -1,9 +1,9 @@
 {
- "ver": "3.24",
- "size": 2054736,
- "sha256": "90e6a7406d158b495a579fb42f1146bf1c06e9f867bf732aa2fb57b6ab02f0e5",
- "sig": "-ss5Kl_EeWMfhKBomBnGmK2ZONr45krPSWg0b8zzzbPyTuOeRLifYue8Pp8jxQEYZt-EMYFoAuXhzLNEwDZ-Mg",
+ "ver": "3.25",
+ "size": 2059520,
+ "sha256": "d010c76b47061bddba364e98042478a7ffa9fc7b597136b0df660f0f1f728282",
+ "sig": "x30U3phzJ4dvb-Qamz81vC0K_EW3CijU8w2C6oN-9sDIPxZhFjTFOsDZ3yrtHzjMDzE_tKsZYEw2r15znKg_uw",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.24.app.bin",
- "note": "CoreS3: 짧게 톡 친 터치도 인식 · 배터리로 전원공급기 연결 중 저절로 꺼지던 문제 수정(추정), 꺼진 이유 기록"
+ "bin": "fw/PanoCheck-C3-3.25.app.bin",
+ "note": "CoreS3: 원격(와이파이·서버) 연결이 끊기면 스스로 다시 연결 · 인터넷으로 시계 맞춤 · 원격으로 전원·방향·측정 모드 조작"
 }

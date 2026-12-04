@@ -1,0 +1,66 @@
+--- /tmp/pano_remote.h.preCtl	2026-12-04 07:19:55.371115866 +0000
++++ pano_remote.h	2026-12-04 07:19:55.385871377 +0000
+@@ -284,7 +284,7 @@
+ // ------------------------------------------------------------------ live pano (written by loop(), read by the engine)
+ static volatile float liveHz = 0; static volatile bool liveHold = false; static volatile uint32_t liveAt = 0;
+ // requests to loop() (relay, window, range must change on the main loop)
+-static std::atomic<int> reqDir{ -1 }, reqRange{ -1 }; static std::atomic<bool> reqWinClear{ false };
++static std::atomic<int> reqDir{ -1 }, reqRange{ -1 }, reqMode{ -1 }; static std::atomic<bool> reqWinClear{ false };
+ 
+ // ------------------------------------------------------------------ break-in engine (port of the app's breakStart / breakEnter / breakTick / breakCheck)
+ struct Stage { float v; uint16_t sec; uint8_t dir; uint16_t cool; };   // dir 0 forward, 1 reverse, 2 alternate per cycle
+@@ -506,11 +506,11 @@
+   const auto s = dps::get(); const uint32_t now = millis();
+   int k = snprintf(o, cap, "{\"ver\":\"%s\",\"run\":%d,\"ph\":%d,\"si\":%d,\"ns\":%d,\"k\":%d,\"rep\":%d,\"left\":%ld,\"el\":%lu,"
+                    "\"dps\":%d,\"host\":%d,\"pc\":%d,\"on\":%d,\"vo\":%.2f,\"io\":%.3f,\"vs\":%.2f,\"is\":%.2f,\"tmp\":%.1f,\"vin\":%.1f,\"prot\":%d,\"cc\":%d,"
+-                   "\"hz\":%.1f,\"hold\":%d,\"dir\":%d,\"up\":%lu,\"rssi\":%d,\"bat\":%d,\"md\":",
++                   "\"hz\":%.1f,\"hold\":%d,\"dir\":%d,\"mode\":%d,\"up\":%lu,\"rssi\":%d,\"bat\":%d,\"md\":",
+                    APP_VER, (int)running.load(), (int)phase, (int)si, nSteps, (int)kCyc, (int)prog.rep,
+                    running && phaseEnd > now ? (long)((phaseEnd - now + 999) / 1000) : 0L, running ? (unsigned long)((now - t0Run) / 1000) : 0UL,
+                    (int)dps::ready(), (int)dps::host.load(), (int)dps::pcSeen.load(), (int)s.on, s.v, s.i, s.vset, s.iset, s.temp, s.vin, (int)s.prot, (int)s.cc,
+-                   (now - liveAt < 1500) ? (float)liveHz : 0.0f, (int)liveHold, (int)gDir, (unsigned long)(now / 1000), (int)WiFi.RSSI(), gBatt);
++                   (now - liveAt < 1500) ? (float)liveHz : 0.0f, (int)liveHold, (int)gDir, (int)gMode, (unsigned long)(now / 1000), (int)WiFi.RSSI(), gBatt);
+   k += jsonStr(o + k, cap - k, s.model);
+   k += snprintf(o + k, cap - k, ",\"msg\":"); k += jsonStr(o + k, cap - k, msg);
+   k += snprintf(o + k, cap - k, ",\"good\":%d,\"msgAgo\":%lu,\"prog\":", (int)msgGood, msgAt ? (unsigned long)((now - msgAt) / 1000) : 0UL);
+@@ -562,9 +562,29 @@
+   bleUpdateInfo(true);
+ }
+ static uint32_t lastAck = 0;
+-static void handleCmd(const char* c) {
+-  if (c[0] == 'S' && c[1] == ' ') startRun(c + 2);
+-  else if (c[0] == 'X') stopRun("폰에서 멈췄어요");
++static void handleCmd(const char* c) {                   // in netTask (may wait a few seconds)
++  if (c[0] == 'S' && c[1] == ' ') { startRun(c + 2); return; }
++  if (c[0] == 'X') { stopRun("폰에서 멈췄어요"); return; }
++  if (c[1] != ' ') return;
++  if (c[0] == 'M') { const int m = c[2] - '0'; if (m >= 0 && m <= 2) reqMode = m; return; }   // measuring mode (0 vib, 1 sound, 2 both)
++  if (running) { say("길들이기 중이라 원격 전원·방향 조작은 안 해요", false); return; }
++  if (!dps::ready()) { say("전원공급기가 연결돼 있지 않아요", false); return; }
++  if (c[0] == 'P') {                                      // "P 0" output off, "P 1 <V> <A>" set and switch on
++    if (c[2] != '1') { outOn(false); say("폰에서 출력을 껐어요", true); return; }
++    char* e = nullptr; float v = strtof(c + 3, &e); float a = e ? strtof(e, nullptr) : 0;
++    if (!(v >= 0.3f && v <= 12.0f) || !(a >= 0.1f && a <= 5.0f)) { say("원격 전원: 전압·전류 값이 이상해요", false); return; }
++    dps::setI(a); dps::setV(v); vTaskDelay(pdMS_TO_TICKS(150)); outOn(true);
++    char t[64]; snprintf(t, sizeof(t), "폰에서 출력을 켰어요 (%.2f V · %.2f A)", v, a); say(t, true); return;
++  }
++  if (c[0] == 'D') {                                      // like the app's psuDir: output off, wait for the motor, relay, on again
++    const int d = c[2] == '1' ? 1 : 0; if (gDir == d) return;
++    const bool wasOn = dps::get().on;
++    if (wasOn) { outOn(false); vTaskDelay(pdMS_TO_TICKS(MOTOR_STOP_MS)); }
++    reqDir = d; for (int k = 0; k < 60 && gDir != d; ++k) vTaskDelay(pdMS_TO_TICKS(25));
++    vTaskDelay(pdMS_TO_TICKS(150));
++    if (wasOn && gDir == d) outOn(true);
++    say(d ? "폰에서 역방향으로 바꿨어요" : "폰에서 정방향으로 바꿨어요", true);
++  }
+ }
+ static void netTask(void*) {
+   extern const uint8_t x509_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
+@@ -660,6 +680,7 @@
+   { static uint32_t at = 0; if (now - at >= 100) { at = now;
+       liveHz = (sBig[0] >= '0' && sBig[0] <= '9') ? (float)atof(sBig) : 0.0f; liveHold = strncmp(sStatus, "HOLD", 4) == 0; liveAt = now; } }
+   const int d = reqDir.exchange(-1); if (d >= 0) applyDir(d);
++  { const int m = reqMode.exchange(-1); if (m >= 0 && m < 3 && m != gMode) applyMode((PanoMode)m); }
+   const int rg = reqRange.exchange(-1); if (rg >= 0 && rg < 3) applyRange((PanoRange)rg);
+   if (reqWinClear.exchange(false) && winOn()) clearWindow("remote");
+   // USB-C: decide once, 3 s after start (a computer on USB-C shows up as connected USB-Serial-JTAG)
