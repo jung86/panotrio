@@ -1,0 +1,31 @@
+--- patch-pwr/pano_remote.orig.h	2026-12-04 15:57:46.640280600 +0900
++++ build-3.20/PanoTrio/pano_remote.h	2026-12-04 16:04:26.543623900 +0900
+@@ -271,6 +271,8 @@
+   if (host) return true;
+   if (!q) q = xQueueCreate(24, 32);
+   if (!extBus) M5.Power.setExtOutput(true);               // battery only: the boost feeds the relay board too
++  if (!extBus) M5.Power.setBatteryCharge(false);          // 3.24: on battery the 5 V we put out on USB-C comes back in as "USB power";
++                                                          // the power chip then charged the battery from its own boost (more and more current) until it cut out
+   M5.Power.setUsbOutput(true);                            // (M5Unified 0.2.x: returns nothing)
+   usb_host_config_t hc = {}; hc.skip_phy_setup = false; hc.intr_flags = ESP_INTR_FLAG_LEVEL1;
+   if (usb_host_install(&hc) != ESP_OK) { if (Serial) Serial.printf("USB host failed\n"); return false; }
+@@ -613,7 +615,10 @@
+ // ------------------------------------------------------------------ hooks from the main program
+ static std::atomic<int> usbPlan{ 0 };                     // 0 not decided, 1 host, 2 computer seen (hands off)
+ static std::atomic<bool> wantHost{ false };               // the CoreS3 screen asked for the DPS (전원공급기 / 길들이기 opened)
++static uint8_t pwrOn = 0, pwrOff = 0;                    // 3.24: AXP2101 power-on / power-off reason at start (INFO BMV=PWRxxyy, shown in the app error report)
+ static void setup() {
++  pwrOn = M5.Power.Axp2101.readRegister8(0x20); pwrOff = M5.Power.Axp2101.readRegister8(0x21);
++  if (Serial) Serial.printf("PWR on=%02X off=%02X\n", pwrOn, pwrOff);
+   load(); presetLoad();
+   { const esp_task_wdt_config_t w = { 5000, 0, true }; esp_task_wdt_reconfigure(&w); }   // stop watching IDLE0: a TLS handshake in rnet (seconds of ECDSA on core 0) starves it and the watchdog rebooted the CoreS3
+   xTaskCreatePinnedToCore(netTask, "rnet", 10240, nullptr, 1, nullptr, 0);
+@@ -672,7 +677,7 @@
+   char pg[96] = "";
+   const int i = pageSel;
+   if (scanSt == 2 && i >= 0 && i < (int)scanN) { char hx[65]; hexOf((const uint8_t*)nets[i].ssid, strlen(nets[i].ssid), hx); snprintf(pg, sizeof(pg), ";RWP=%d.%d.%d.%s", i, (int)nets[i].rssi, nets[i].lock ? 1 : 0, hx); }
+-  snprintf(o, cap, ";RM=1;RMS=%d;RMN=%u;RMR=%d;RMD=%d;RWS=%u.%u%s", enabled() ? 1 : 0, (unsigned)netState.load(), (int)running.load(), (int)dps::ready(), (unsigned)scanSt.load(), (unsigned)scanN.load(), pg);
++  snprintf(o, cap, ";BMV=PWR%02X%02X;RM=1;RMS=%d;RMN=%u;RMR=%d;RMD=%d;RWS=%u.%u%s", enabled() ? 1 : 0, (unsigned)netState.load(), (int)running.load(), (int)dps::ready(), (unsigned)scanSt.load(), (unsigned)scanN.load(), pg);
+ }
+ static bool busy() { return running; }
+ static void serialLine(const char* s) {                   // RM ssid|pass|key  /  RM OFF  /  RM  (status)  /  RM STOP
