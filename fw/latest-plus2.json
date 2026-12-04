@@ -1,9 +1,9 @@
 {
- "ver": "3.22",
- "size": 1483648,
- "sha256": "0b179ff630f2a0b7bfbd7b273dde22cea5d0bfe845d11e752e7c815d53e4ad27",
- "sig": "ynPnSzfPuQB1f3PouQcmvO6FWzZvK35KQGRyIyaysuQKJcaiupXjqmFmk1f6AjG6LECxvn8D7HxPeo9OSJ03ow",
+ "ver": "3.29",
+ "size": 1484528,
+ "sha256": "22d21a1b0308b3fb20d5e0b03449653bb5d78450434185cb929cb6a70a58d101",
+ "sig": "bEILo_HaChR2xkrmZ1QVtF-r1QsCyO7UUVqyylXwO2D_wcyC_rvxSmU83s_5ILFOwqEdeYC-U2btQ0_0gc1LVQ",
  "min": "3.13",
- "bin": "fw/PanoCheck-P2-3.22.app.bin",
- "note": "숫자 뒤 어두운 8 없앰(잔상처럼 보이던 것) · 업데이트 화면 콕핏 스타일"
+ "bin": "fw/PanoCheck-P2-3.29.app.bin",
+ "note": "기울기에 따라 화면 자동 회전 · B 길게 누르면 자동/고정"
 }

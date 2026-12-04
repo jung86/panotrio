@@ -29,19 +29,19 @@
       "chipFamily": "ESP32",
       "parts": [
         {
-          "path": "install/p2/bootloader-3.22.bin",
+          "path": "install/p2/bootloader-3.29.bin",
           "offset": 4096
         },
         {
-          "path": "install/p2/partitions-3.22.bin",
+          "path": "install/p2/partitions-3.29.bin",
           "offset": 32768
         },
         {
-          "path": "install/p2/otadata-3.22.bin",
+          "path": "install/p2/otadata-3.29.bin",
           "offset": 57344
         },
         {
-          "path": "fw/PanoCheck-P2-3.22.app.bin",
+          "path": "fw/PanoCheck-P2-3.29.app.bin",
           "offset": 65536
         }
       ]
