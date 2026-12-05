@@ -500,12 +500,14 @@ async function rkSetNick(env, b) {                     // maker: POST /api/rk/ni
   ]);
   return json({ ok: true, nick });
 }
+const RK_VMAX = 3.05;                                   // ranking: records up to 3 V (DPS reading may show 3.02)
 async function rkPost(req, env) {
   let b; try { b = JSON.parse(await req.text()); } catch (e) { return json({ error: 'bad' }, 400); }
   const rid = String(b.rid || ''), sid = String(b.sid || '').toUpperCase(), mtype = String(b.mtype || ''), hz = +b.hz, v = +b.v;
   const nick = rkTxt(b.nick, 12), mname = rkTxt(b.mname, 20), sc = Number.isFinite(+b.sc) && +b.sc >= 0 && +b.sc <= 100 ? Math.round(+b.sc) : null;
   const ty = RK_TYPES[mtype];
-  if (!/^[0-9a-f]{32}$/.test(rid) || !/^[0-9A-F]{8,16}$/.test(sid) || !ty || !nick || !(v >= 0.5 && v <= 4.5) || !(hz > 20 && hz < 1200)) return json({ error: 'bad' }, 400);
+  if (!/^[0-9a-f]{32}$/.test(rid) || !/^[0-9A-F]{8,16}$/.test(sid) || !ty || !nick || !(v >= 0.5) || !(hz > 20 && hz < 1200)) return json({ error: 'bad' }, 400);
+  if (v > RK_VMAX) return json({ error: 'volt' }, 400);   // ranking: up to 3 V only (user 2026-12-05)
   const hz3 = hz * 3 / v, lo = ty[0] * 0.5, hi = ty[1] * 1.6;
   if (hz3 < lo || hz3 > hi) return json({ error: 'range' }, 400);
   await devCols(env); await rvkTable(env); await rkTable(env);
@@ -531,9 +533,9 @@ async function rkList(url, env) {
   if (!RK_TYPES[m] || (vq && !/^\d\.\d$/.test(vq))) return json({ error: 'bad' }, 400);
   await rkTable(env);
   const r = vq
-    ? await env.DB.prepare('SELECT n, rid, nick, mname, hz, v, hz3, sc, t FROM rk WHERE mtype = ?1 AND vb = ?2 ORDER BY hz DESC LIMIT 100').bind(m, vq).all()
-    : await env.DB.prepare('SELECT n, rid, nick, mname, hz, v, MAX(hz3) AS hz3, sc, t FROM rk WHERE mtype = ?1 GROUP BY rid, mname ORDER BY hz3 DESC LIMIT 100').bind(m).all();
-  const vs = await env.DB.prepare('SELECT vb, COUNT(*) AS c FROM rk WHERE mtype = ?1 GROUP BY vb ORDER BY vb').bind(m).all();
+    ? await env.DB.prepare('SELECT n, rid, nick, mname, hz, v, hz3, sc, t FROM rk WHERE mtype = ?1 AND vb = ?2 AND v <= ?3 ORDER BY hz DESC LIMIT 100').bind(m, vq, RK_VMAX).all()
+    : await env.DB.prepare('SELECT n, rid, nick, mname, hz, v, MAX(hz3) AS hz3, sc, t FROM rk WHERE mtype = ?1 AND v <= ?2 GROUP BY rid, mname ORDER BY hz3 DESC LIMIT 100').bind(m, RK_VMAX).all();
+  const vs = await env.DB.prepare('SELECT vb, COUNT(*) AS c FROM rk WHERE mtype = ?1 AND v <= ?2 GROUP BY vb ORDER BY vb').bind(m, RK_VMAX).all();
   const rows = (r.results || []).map(x => ({ n: x.n, nick: x.nick, mname: x.mname, hz: x.hz, v: x.v, hz3: x.hz3, sc: x.sc, t: x.t, me: !!rid && x.rid === rid ? 1 : 0 }));
   return json({ rows, vs: (vs.results || []).map(x => [x.vb, x.c]) }, 200, { 'Cache-Control': 'no-store' });
 }
