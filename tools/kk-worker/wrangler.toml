@@ -1,0 +1,11 @@
+name = "kkeut-rank"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+# 끝말잇기·산수 기차 랭킹전 전용 (파노체크 사용 현황 워커와 따로)
+[[d1_databases]]
+binding = "DB"
+database_name = "kkeut-rank"
+database_id = "d50ed19e-801b-4b97-8334-aa94435a6a94"
+
+# 제작자 비밀번호는 여기 쓰지 않음: npx wrangler secret put ADMIN_TOKEN

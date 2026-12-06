@@ -594,8 +594,8 @@ function mathHeard(list){if(!mCur||mBusy)return;const need=mCur.ans.length;let g
 document.addEventListener('keydown',e=>{if(!MATH()||e.target.tagName=='INPUT'||e.ctrlKey||e.metaKey||e.altKey)return;if(document.querySelector('.win.show'))return;
  if(/^[0-9.]$/.test(e.key))mKey(e.key);else if(e.key=='Backspace')mKey('b');else if(e.key=='Enter'&&!e.target.closest('button'))mKey('ok');else return;e.preventDefault()});
 
-/* ===== 랭킹전: 닉네임 + 숫자 4자리 (서버 panocheck-usage 워커 /kk/) ===== */
-const KK='https://panocheck-usage.panocheck.workers.dev';
+/* ===== 랭킹전: 닉네임 + 숫자 4자리 (서버 kkeut-rank 워커 /kk/, 파노체크와 따로) ===== */
+const KK='https://kkeut-rank.panocheck.workers.dev';
 let wPend=0,rkG=null,rkGr=null;
 const kkMe=()=>store.get('kkme',null);
 async function kkCall(p,body){const r=await fetch(KK+p,body?{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(body)}:{});let j={};try{j=await r.json()}catch(e){}return{st:r.status,j}}
