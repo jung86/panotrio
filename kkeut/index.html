@@ -213,7 +213,7 @@ const TAILS=['이에요','예요','이요','입니다','이야','야','요','다
 function tokens(s){const out=[];for(const t of (s||'').replace(/[^가-힣\s]/g,' ').trim().split(/\s+/)){if(!t)continue;out.push(t);for(const x of TAILS)if(t.length>x.length+1&&t.endsWith(x))out.push(t.slice(0,-x.length))}
  const j=(s||'').replace(/[^가-힣]/g,'');if(j&&!out.includes(j))out.push(j);return out}
 function clean(s){const t=tokens(s);return t.find(known)||t[0]||''}
-function check(raw){if(busy)return;const w=clean(raw);pending=null;$('cands').innerHTML='';$('heard').textContent='';
+function check(raw){if(busy)return;const w=clean(raw);pending=null;$('cands').innerHTML='';
  if(!w){msg('한글 낱말을 써 줘!','oops');return}
  if(w.length<2){msg('두 글자 넘는 낱말로 해 보자!','oops');oops();return}
  if(need&&!starts(need).includes(w[0])){msg(`"${w}"는 "${w[0]}"(으)로 시작해. "${starts(need).join('" 또는 "')}"(으)로 시작해야 해!`,'oops');oops();return}
@@ -246,11 +246,18 @@ let holdMode=false,holdDone=false;
 function same(a,b){let n=0;for(const c of a)if(b.includes(c))n++;return n}
 function pickHeard(list){const st=need?starts(need):null;const ok=w=>w.length>=2&&(!st||st.includes(w[0]))&&!used.has(w);
  return list.find(w=>ok(w)&&known(w))||null}
-function showCands(list){const st=need?starts(need):null;const heard=[...new Set(list)].filter(w=>w.length>=2);
- let c=[];for(const h of heard)if((!st||st.includes(h[0]))&&!used.has(h))c.push(h);
- const pool=st?cands(need,dict()):dict().filter(w=>!used.has(w));
- const sc=pool.map(w=>[w,Math.max(0,...heard.map(h=>same(w,h)+(w.length==h.length?.5:0)+(h.slice(1)&&w.slice(1)==h.slice(1)?2:0)))]).filter(x=>x[1]>=1.5).sort((a,b)=>b[1]-a[1]);
- for(const[w]of sc)if(!c.includes(w))c.push(w);c=c.slice(0,3);
+const NI=[0,0,2,3,3,5,6,7,7,9,9,11,12,12,12,0,3,7,18],NF=[0,1,1,1,4,4,4,7,8,8,8,8,8,8,8,8,16,17,17,7,7,21,7,7,1,7,17,7];
+function jam(w){const o=[];for(const c of w){if(!isSyl(c))continue;const{i,v,f}=dec(c);o.push([i,NI[i],'i'],[v,v==1?5:v==3?7:v,'v'],[f,NF[f],'f'])}return o}
+function jdist(a,b){const A=jam(a),B=jam(b);const d=[];for(let x=0;x<=A.length;x++){d[x]=[x];}for(let y=1;y<=B.length;y++)d[0][y]=y;
+ for(let x=1;x<=A.length;x++)for(let y=1;y<=B.length;y++){const p=A[x-1],q=B[y-1];const sub=p[2]!=q[2]?1:p[0]==q[0]?0:p[1]==q[1]?.35:1;d[x][y]=Math.min(d[x-1][y]+1,d[x][y-1]+1,d[x-1][y-1]+sub)}return d[A.length][B.length]}
+function fuzzy(heard){const pool=need?cands(need,dict()):dict().filter(w=>!used.has(w));const hs=[...new Set(heard)].filter(h=>h.length>=1);
+ return pool.map(w=>{let best=99;for(const h of hs){const dd=jdist(w,h)/Math.max(3,jam(w).length);if(dd<best)best=dd}return[w,best]}).sort((x,y)=>x[1]-y[1])}
+function showCands(list){const st=need?starts(need):null;const heard=[...new Set(list)].filter(w=>w.length>=1);
+ const fz=fuzzy(heard);
+ if(fz.length&&fz[0][1]<=.2&&(!fz[1]||fz[1][1]-fz[0][1]>=.1)){const w=fz[0][0];$('inp').value=w;check(w);return}
+ let c=[];for(const h of heard)if(h.length>=2&&(!st||st.includes(h[0]))&&!used.has(h)&&!known(h))c.push(h);
+ const sc=fz.filter(x=>x[1]<=.55);
+c=[...new Set(sc.map(x=>x[0]).slice(0,3).concat(c))].slice(0,3);
  const box=$('cands');box.innerHTML='';
  if(!c.length){msg('잘 못 알아들었어. 다시 눌러서 천천히 말해 줘!','oops');oops();return}
  msg('이 중에 말한 낱말이 있어? 눌러 줘!','info');
@@ -269,8 +276,8 @@ function listen(hold){if(busy)return;holdMode=!!hold;holdDone=false;
  const wd=setTimeout(()=>{if(rec===r0&&!started){lastErr='start-timeout';diag();try{r0.abort()}catch(e){}msg('마이크가 켜지지 않아요. 다른 앱이 마이크를 쓰고 있거나, 크롬 설정에서 마이크가 막혀 있을 수 있어요.','oops')}},4000);
  try{r0.lang='ko-KR';r0.interimResults=true;r0.maxAlternatives=5;r0.continuous=!!hold;
   r0.onstart=()=>{started=true;micOk=true};
-  r0.onresult=e=>{const r=e.results[e.results.length-1];if(!r||!r[0])return;$('heard').textContent=r[0].transcript;
-   if(hold){let all='';for(const x of e.results)all+=x[0].transcript+' ';interim=all.trim();$('heard').textContent=interim;if(r.isFinal)finals=[...r].map(a=>a.transcript).concat([interim]);return}
+  r0.onresult=e=>{const r=e.results[e.results.length-1];if(!r||!r[0])return;$('heard').textContent='들은 말: '+r[0].transcript;
+   if(hold){let all='';for(const x of e.results)all+=x[0].transcript+' ';interim=all.trim();$('heard').textContent='들은 말: '+interim;if(r.isFinal)finals=[...r].map(a=>a.transcript).concat([interim]);return}
    if(!r.isFinal){interim=r[0].transcript;clearTimeout(quiet);quiet=setTimeout(()=>{try{r0.stop()}catch(x){}},1500);return}
    got=true;clearTimeout(quiet);handle([...r].map(a=>a.transcript))};
   r0.onerror=e=>{lastErr=e.error;diag();if(e.error=='aborted')return;if(hold&&e.error=='no-speech'&&(finals||interim))return;got=true;
