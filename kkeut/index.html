@@ -82,7 +82,7 @@ h1{white-space:nowrap;font-size:clamp(24px,6.5vw,44px);line-height:1.05;margin:0
 .grades{flex-wrap:wrap}
 .seg button[aria-pressed=true]{background:var(--blu);border-color:var(--blu);color:#fff}
 .note{font-size:14px;color:var(--soft);margin:8px 0}
-@media(max-width:480px){.row{flex-wrap:wrap}.go{flex:1}#inp{flex-basis:100%}.next p{font-size:19px}}
+@media(max-width:480px){header{gap:6px}h1{flex-basis:100%}header .btn{min-height:44px;padding:6px 10px;font-size:16px}.stars{font-size:19px;padding:4px 12px 4px 6px}.row{flex-wrap:wrap}.go{flex:1}#inp{flex-basis:100%}.next p{font-size:19px}}
 #form[hidden]{display:none}
 .dict[hidden],.scene[hidden],.play[hidden]{display:none!important}
 .games button{font-size:18px}
@@ -99,6 +99,32 @@ h1{white-space:nowrap;font-size:clamp(24px,6.5vw,44px);line-height:1.05;margin:0
 @media (orientation:landscape) and (min-width:760px){.wrap{max-width:1180px;padding-top:10px}.scene{height:150px;margin-top:4px}
  .play{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
  .bigmic{min-height:min(34vh,220px)}}
+/* 산수 기차 */
+.mtop{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:20px;color:var(--soft);min-height:48px;flex-wrap:wrap}
+.mtop .btn{min-height:44px;padding:4px 12px;font-size:16px}
+.mq{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;margin:8px 0 16px;font-size:clamp(34px,9vw,58px);line-height:1.1;text-align:center}
+.mq .op{color:var(--red)}
+.abox{min-width:2.4em;padding:4px 14px;border:4px dashed var(--soft);border-radius:18px;background:light-dark(#f6f9ff,#14204a);font:inherit;color:var(--ink);cursor:pointer;line-height:1.1}
+.abox.cur{border:4px solid var(--blu);box-shadow:0 0 0 4px light-dark(#d6e6ff,#2a3f80)}
+.abox small{display:block;font-size:16px;color:var(--soft)}
+.abox .ph{opacity:.35}
+.mq .dots{font-size:.6em;color:var(--soft)}
+.kpad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.kpad button{min-height:clamp(58px,9vh,76px);font-size:clamp(28px,7vw,36px);border:0;border-radius:18px;background:light-dark(#f1f5ff,#26366e);box-shadow:0 4px 0 var(--line);cursor:pointer;color:var(--ink)}
+.kpad button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--line)}
+.kpad .ok{grid-column:1/-1;background:var(--red);color:#fff;box-shadow:0 4px 0 #c23a31}
+.kpad .sm{font-size:22px}
+.btn.on{background:var(--red);color:#fff}
+.opsSeg button[disabled]{opacity:.35;cursor:not-allowed}
+.rk{max-height:46vh;overflow:auto;margin:10px 0;padding:0;list-style:none;text-align:left}
+.rk li{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;font-size:20px}
+.rk li:nth-child(odd){background:light-dark(#f1f5ff,#26366e)}
+.rk li.me{outline:3px solid var(--yel)}
+.rk .no{width:2em;text-align:center;color:var(--soft)}.rk li:nth-child(-n+3) .no{color:#c99a00;font-size:24px}
+.rk .nm{flex:1}.rk .pt{font-size:22px}.rk small{color:var(--soft);font-size:14px;display:block}
+#rankOv>div{max-width:480px;max-height:94vh;overflow:auto}
+#rankOv input{width:100%;font:inherit;font-size:24px;min-height:52px;border:3px solid var(--line);border-radius:14px;padding:4px 14px;margin:4px 0 10px;background:light-dark(#f6f9ff,#14204a);color:var(--ink)}
+.rkTabs{justify-content:center;flex-wrap:wrap;margin:6px 0}
 @media(prefers-reduced-motion:reduce){.car.new,.bigmic.on,.burst{animation:none}.burst{display:none}}
 </style>
 </head>
@@ -106,10 +132,11 @@ h1{white-space:nowrap;font-size:clamp(24px,6.5vw,44px);line-height:1.05;margin:0
 <div class="wrap">
 <div class="warn" id="warn" hidden></div>
 <header>
-<h1>끝말잇기 기차</h1>
-<div class="seg games" id="gameSeg"><button data-v="chain">끝말잇기</button><button data-v="dict">받아쓰기</button></div>
+<h1 id="ttl">끝말잇기 기차</h1>
+<div class="seg games" id="gameSeg"><button data-v="chain">끝말잇기</button><button data-v="dict">받아쓰기</button><button data-v="math">산수</button></div>
 <button class="btn" id="gradeBadge" type="button"></button>
 <div class="stars" title="모은 별"><svg viewBox="0 0 24 24"><path d="M12 2l3 6.5 7 .9-5.2 4.8 1.4 7L12 17.8 5.8 21.2l1.4-7L2 9.4l7-.9z" fill="#ffcf33" stroke="#c99a00" stroke-width="1.2"/></svg><span id="star">0</span></div>
+<button class="btn" id="rankBtn" type="button">랭킹</button>
 <button class="btn" id="newBtn">새 게임</button>
 </header>
 
@@ -121,14 +148,29 @@ h1{white-space:nowrap;font-size:clamp(24px,6.5vw,44px);line-height:1.05;margin:0
 
 <section class="play" id="play">
 <div class="pl">
+<div id="wordL">
 <div class="say" id="say"></div>
 <div class="next">
 <div class="ball" id="ball">?</div>
 <div><p id="nextTxt">시작해 볼까?</p><p class="alt" id="altTxt"></p></div>
 </div>
+</div>
+<div id="mathL" hidden>
+<div class="mtop"><span id="mProg">1번 문제</span><button class="btn" type="button" id="mSay">문제 듣기</button></div>
+<div class="mq" id="mq" aria-live="polite"></div>
+</div>
 <div class="msg info" id="msg">컴퓨터가 먼저 말해요. 마지막 글자로 시작하는 낱말을 이어 봐!</div>
 </div>
 <div class="pr">
+<div id="mathR" hidden>
+<div class="kpad" id="kpad"><button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button><button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button><button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button><button type="button" data-k="b" class="sm" aria-label="지우기">지우기</button><button type="button" data-k="0">0</button><button type="button" data-k="." id="dotKey" aria-label="소수점">.</button><button type="button" data-k="ok" class="ok">확인</button></div>
+<div class="tools">
+<button class="btn" id="mHint" type="button">힌트</button>
+<button class="btn" id="mPass" type="button">모르겠어</button>
+<button class="btn" id="mMic" type="button">말로 하기</button>
+</div>
+</div>
+<div id="wordR">
 <button class="bigmic" id="micBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="2" width="7" height="12" rx="3.5" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span id="micTxt">누르고 있는 동안 말하기</span></button>
 <div class="heard" id="heard"></div>
 <div class="cands" id="cands"></div>
@@ -140,6 +182,7 @@ h1{white-space:nowrap;font-size:clamp(24px,6.5vw,44px);line-height:1.05;margin:0
 <button class="btn" id="hintBtn" type="button">힌트</button>
 <button class="btn" id="passBtn" type="button">모르겠어</button>
 <button class="btn" id="typeBtn" type="button">글자로 쓰기</button>
+</div>
 </div>
 </div>
 </section>
@@ -162,6 +205,9 @@ h1{white-space:nowrap;font-size:clamp(24px,6.5vw,44px);line-height:1.05;margin:0
 
 <details class="opts">
 <summary>설정 · 엄마 아빠용</summary>
+<div class="opt"><span>산수 문제 (여러 개 골라도 돼요)</span><div class="seg grades opsSeg" id="opsSeg"><button data-v="+">덧셈</button><button data-v="-">뺄셈</button><button data-v="x">곱셈</button><button data-v="/">나눗셈</button><button data-v="m">혼합 계산</button></div></div>
+<div class="opt"><span>산수 한 판 문제 수</span><div class="seg" id="mnSeg"><button data-v="5">5개</button><button data-v="10">10개</button><button data-v="20">20개</button></div></div>
+<p class="note">산수는 학년에 맞춰 문제가 나와요. 1학년 덧셈·뺄셈(20까지, 두 자리 수), 2학년 받아올림·구구단, 3학년 세 자리 수·나눗셈(나머지), 4학년 큰 수 곱셈·나눗셈과 소수 덧셈·뺄셈, 5학년 혼합 계산·소수 곱셈, 6학년 소수 나눗셈. 곱셈은 2학년, 나눗셈은 3학년, 혼합 계산은 5학년부터 고를 수 있어요.</p>
 <div class="opt"><span>언어</span><div class="seg langs" id="langSeg"><button data-v="ko">한국어</button><button data-v="en">영어</button></div></div>
 <div class="opt"><span>난이도</span><div class="seg grades" id="gradeSeg"><button data-v="1">1학년</button><button data-v="2">2학년</button><button data-v="3">3학년</button><button data-v="4">4학년</button><button data-v="5">5학년</button><button data-v="6">6학년</button></div></div>
 <div class="opt"><span>누가 먼저</span><div class="seg" id="firstSeg"><button data-v="cpu">컴퓨터</button><button data-v="me">아이</button></div></div>
@@ -176,8 +222,23 @@ h1{white-space:nowrap;font-size:clamp(24px,6.5vw,44px);line-height:1.05;margin:0
 </details>
 </div>
 
-<div class="win" id="win"><div><h2 id="winT">이겼다!</h2><p id="winP"></p><button class="btn go" id="winBtn">한 번 더!</button></div></div>
-<div class="win show" id="startOv"><div><h2>끝말잇기 기차</h2><p>끝말잇기랑 받아쓰기를 해 보자!</p><p style="margin:14px 0 6px">무슨 놀이 할까?</p><div class="seg games" id="gameSeg2" style="justify-content:center"><button data-v="chain">끝말잇기</button><button data-v="dict">받아쓰기</button></div><p style="margin:14px 0 6px">어떤 말로 할까?</p><div class="seg langs" id="langSeg2" style="justify-content:center"><button data-v="ko">한국어</button><button data-v="en">영어</button></div><p style="margin:14px 0 6px">몇 학년이야?</p><div class="seg grades" id="gradeSeg2" style="justify-content:center;margin-bottom:16px"><button data-v="1">1학년</button><button data-v="2">2학년</button><button data-v="3">3학년</button><button data-v="4">4학년</button><button data-v="5">5학년</button><button data-v="6">6학년</button></div><button class="btn go" id="startBtn" style="font-size:30px;padding:12px 40px">시작!</button><p class="note">소리가 안 들리면 폰 소리를 키우고, 아이폰은 옆면 무음 스위치를 꺼 주세요.</p></div></div>
+<div class="win" id="win"><div><h2 id="winT">이겼다!</h2><p id="winP"></p><div class="ask"><button class="btn go" id="winBtn">한 번 더!</button><button class="btn" id="winRetry" type="button" hidden>틀린 문제 다시</button></div></div></div>
+<div class="win" id="rankOv"><div>
+<h2 style="font-size:34px">랭킹전</h2>
+<div id="rkLogin"><p style="margin:0 0 8px">닉네임과 숫자 4자리로 들어가요. 처음이면 새로 만들어져요.</p>
+<input id="rkNick" maxlength="10" placeholder="닉네임 (2~10글자)" autocomplete="off" aria-label="닉네임">
+<input id="rkPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="숫자 4자리" autocomplete="off" aria-label="숫자 4자리">
+<button class="btn go" type="button" id="rkGo" style="width:100%">들어가기</button>
+<p class="note">진짜 이름 말고 별명을 써 주세요. 숫자 4자리는 꼭 기억해 두세요. 다른 폰·태블릿에서도 같은 닉네임과 숫자로 들어오면 점수가 이어져요.</p></div>
+<div id="rkIn" hidden><p style="margin:0"><b id="rkMe"></b>(으)로 참여 중 <button class="btn" type="button" id="rkOut" style="min-height:36px;font-size:14px;padding:2px 10px">나가기</button></p></div>
+<p class="msg info" id="rkMsg" style="min-height:0;font-size:18px;padding:8px" hidden></p>
+<div class="seg rkTabs" id="rkGame"><button data-v="math">산수</button><button data-v="word">끝말잇기</button></div>
+<div class="seg rkTabs" id="rkGrade"><button data-v="1">1학년</button><button data-v="2">2학년</button><button data-v="3">3학년</button><button data-v="4">4학년</button><button data-v="5">5학년</button><button data-v="6">6학년</button></div>
+<ol class="rk" id="rkList"></ol>
+<p class="note" id="rkHow"></p>
+<button class="btn go" type="button" id="rkClose">닫기</button>
+</div></div>
+<div class="win show" id="startOv"><div><h2>끝말잇기 기차</h2><p>끝말잇기, 받아쓰기, 산수를 해 보자!</p><p style="margin:14px 0 6px">무슨 놀이 할까?</p><div class="seg games" id="gameSeg2" style="justify-content:center"><button data-v="chain">끝말잇기</button><button data-v="dict">받아쓰기</button><button data-v="math">산수</button></div><div id="ovLang"><p style="margin:14px 0 6px">어떤 말로 할까?</p><div class="seg langs" id="langSeg2" style="justify-content:center"><button data-v="ko">한국어</button><button data-v="en">영어</button></div></div><p style="margin:14px 0 6px">몇 학년이야?</p><div class="seg grades" id="gradeSeg2" style="justify-content:center;margin-bottom:16px"><button data-v="1">1학년</button><button data-v="2">2학년</button><button data-v="3">3학년</button><button data-v="4">4학년</button><button data-v="5">5학년</button><button data-v="6">6학년</button></div><div id="ovOps" hidden><p style="margin:0 0 6px">어떤 계산을 할까?</p><div class="seg grades opsSeg" id="opsSeg2" style="justify-content:center;margin-bottom:16px"><button data-v="+">덧셈</button><button data-v="-">뺄셈</button><button data-v="x">곱셈</button><button data-v="/">나눗셈</button><button data-v="m">혼합</button></div></div><button class="btn go" id="startBtn" style="font-size:30px;padding:12px 40px">시작!</button><p class="note">소리가 안 들리면 폰 소리를 키우고, 아이폰은 옆면 무음 스위치를 꺼 주세요.</p></div></div>
 
 <script>
 {
@@ -185,7 +246,8 @@ const L1=`가게 가방 가위 가지 가족 가을 가면 가루 가시 가방�
 const E1=`ant apple arm baby bag ball banana bear bed bee bell bike bird boat book box boy bread bus cake car cat chair chick clock cloud cow cup dad dog doll door duck ear egg eye face fish flag flower fox frog girl goat hand hat hen horse house ice jam juice key kite lamp leg lemon lion map milk mom monkey moon mouse mouth nest nose nut orange owl pan pen pencil pig pink pizza rabbit rain red ring robot rose sea sheep ship shoe sky snake snow sock star sun table tiger toy tree truck umbrella van water watch whale window yellow zoo zebra bat net hot top cap pot tea toe pea eel elk emu yak tent tail tap ten two one six nine five four three seven eight eleven drum dish desk deer dot ham hug jet jar kid kit lip log mug mat mop nap oak pet pie rat rug sad sit sofa tub web wig yes leaf lake lamb lunch nurse note nail neck east eat end`.split(' '),E2=`airplane alligator angel animal answer arrow artist autumn bakery balloon basket beach bedroom bicycle birthday blanket bottle bridge brother brush butter butterfly button camera candle candy carrot castle chicken children circle city classroom cookie corn crayon crown cucumber dance dentist diamond dinner dinosaur doctor dolphin donkey dragon dream dress eagle earth elephant engine eraser evening farm farmer father feather finger fire forest fork friend garden ghost giant giraffe glass glove grape grass guitar hair hamburger hammer helmet hippo honey island jacket jelly jungle kangaroo kitchen knife koala ladder lettuce letter library lizard magic market melon mirror monster morning mother mountain music necklace night ocean octopus onion paint panda paper parrot party peach peanut penguin piano picnic pillow pilot pirate planet plate pocket potato puppy puzzle queen rainbow river rocket ruler salad sandwich school scissors shark shirt shoulder sister skirt snowman soccer spider spoon spring squirrel stamp stone story strawberry student summer supper sweater swing teacher teeth tennis tomato tooth towel tower train turtle uncle unicorn violin wagon winter wizard yogurt yard energy envelope engineer tart iron igloo insect ink idea`.split(' '),E3=`adventure airport alphabet ambulance anniversary aquarium astronaut audience avenue backpack badminton balance bathroom battery biology blossom broccoli calendar campaign canyon captain caterpillar celebrate century champion character chemistry chocolate climate community compass computer continent costume country courage culture curious daughter decision delicious desert detective dictionary direction discovery education electricity emergency emotion environment equator evidence exercise experience experiment explorer festival firefighter flashlight football fountain freedom future galaxy gallery generation geography gesture government grandmother gravity habitat harmony harvest helicopter history hospital imagination information instrument internet invention journey kindness knowledge landscape language laptop lighthouse literature machine magazine mathematics medicine memory message microscope midnight minute mission moment museum mystery nature neighbor newspaper notebook novel opinion orchestra oxygen passport patience peace pharmacy photograph popcorn population president problem project promise pyramid question rectangle recycle restaurant result satellite scientist season secret signal skeleton society solution stadium strategy success supermarket surprise telescope temperature theater thunder tornado tradition triangle universe vacation vegetable village volcano volunteer weather wildlife yesterday youth zone eclipse equal erosion element elevator escalator estimate example`.split(' ');
 let WORDS=[],LV={};
 const LOAN={pizza:'피자',robot:'로봇',banana:'바나나',tomato:'토마토',camera:'카메라',piano:'피아노',bus:'버스',truck:'트럭',cake:'케이크',juice:'주스',cheese:'치즈',kiwi:'키위',lemon:'레몬',melon:'메론',sandwich:'샌드위치',hamburger:'햄버거',chicken:'치킨',toast:'토스트',sofa:'소파',lego:'레고',crayon:'크레파스',mask:'마스크',computer:'컴퓨터',radio:'라디오',television:'텔레비전',tv:'텔레비전',tire:'타이어',ice:'아이스',cream:'크림',jam:'잼',ham:'햄',tent:'텐트',ribbon:'리본',rocket:'로켓',puzzle:'퍼즐',drum:'드럼',guitar:'기타',tennis:'테니스',bowling:'볼링',marathon:'마라톤',pyramid:'피라미드',sticker:'스티커',sweater:'스웨터',card:'카드',news:'뉴스',coala:'코알라',koala:'코알라',curry:'카레',fork:'포크',trumpet:'트럼펫',tulip:'튤립',sponge:'스펀지',slipper:'슬리퍼',slippers:'슬리퍼',boots:'부츠',monster:'몬스터',dinosaur:'공룡',ok:'',okay:''};
-const EN=()=>opt.lang=='en';
+const EN=()=>opt.lang=='en'&&opt.game!='math';
+const MATH=()=>opt.game=='math';
 function setLang(){const a=EN()?[E1,E2,E3]:[L1,L2,L3];WORDS=a[0].concat(a[1],a[2]);LV={};a.forEach((l,i)=>l.forEach(w=>LV[w]=i+1))}
 /* 학년: [쓰는 낱말 단계, 최대 글자 수, 가장 즐겨 쓰는 단계] */
 const GR={1:[1,2,1],2:[1,3,1],3:[2,3,2],4:[2,4,2],5:[3,4,3],6:[3,5,3]};
@@ -195,7 +257,7 @@ const okLv=w=>(LV[w]||1)<=gr()[0]&&w.length<=gr()[1];
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{const v=localStorage.getItem('kk-'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('kk-'+k,JSON.stringify(v))}catch(e){}}};
 let learned=store.get('learned',[]);
-let opt=Object.assign({len:'2',first:'cpu',snd:'1',auto:'1',mic:'hold',grade:'1',lang:'ko',game:'chain',wmode:'type'},store.get('opt',{}));
+let opt=Object.assign({len:'2',first:'cpu',snd:'1',auto:'1',mic:'hold',grade:'1',lang:'ko',game:'chain',wmode:'type',ops:'+-x/m',mn:'10'},store.get('opt',{}));
 setLang();
 let stars=store.get('stars',0),best=store.get('best',0);
 let used=new Set(),chain=[],need=null,hintStep=0,hintWord=null,pending=null,busy=false;
@@ -230,7 +292,7 @@ function setStars(n){stars=n;store.set('stars',n);$('star').textContent=n}
 function burst(){const r=$('star').getBoundingClientRect();for(let i=0;i<7;i++){const s=document.createElement('span');s.className='burst';s.textContent='★';s.style.left=(innerWidth/2-20)+'px';s.style.top=(innerHeight/2)+'px';s.style.setProperty('--dx',(r.left-innerWidth/2+(Math.random()*80-40))+'px');s.style.setProperty('--dy',(r.top-innerHeight/2+(Math.random()*60-30))+'px');s.style.animationDelay=(i*.05)+'s';document.body.appendChild(s);setTimeout(()=>s.remove(),1400)}}
 
 const LOCO='<svg class="loco" viewBox="0 0 92 84"><rect x="6" y="26" width="50" height="44" rx="6" fill="#ff5a4e"/><rect x="44" y="10" width="40" height="60" rx="6" fill="#ff5a4e"/><rect x="52" y="18" width="24" height="20" rx="4" fill="#d8f1ff"/><rect x="14" y="12" width="12" height="16" fill="#2a2f3f"/><rect x="0" y="62" width="6" height="8" fill="#2a2f3f"/><circle cx="22" cy="74" r="9" fill="#2a2f3f" stroke="#9aa3b8" stroke-width="3"/><circle cx="66" cy="74" r="9" fill="#2a2f3f" stroke="#9aa3b8" stroke-width="3"/><circle cx="44" cy="35" r="6" fill="#ffcf33"/></svg>';
-function drawTrain(){const t=$('train');t.innerHTML=chain.map((c,i)=>`<div class="car ${c.who}${i==chain.length-1?' new':''}"><small>${c.who=='me'?'나':'컴퓨터'}</small>${c.w}</div>`).reverse().join('')+LOCO;t.scrollLeft=0}
+function drawTrain(){const t=$('train');t.innerHTML=chain.map((c,i)=>`<div class="car ${c.who}${i==chain.length-1?' new':''}"><small>${c.s||(c.who=='me'?'나':'컴퓨터')}</small>${c.w}</div>`).reverse().join('')+LOCO;t.scrollLeft=0}
 /* 기관차가 오른쪽(앞), 새 칸은 왼쪽 끝 */
 $('train').style.flexDirection='row';
 
@@ -251,7 +313,7 @@ function cpuLost(c){fanfare();setStars(stars+3);burst();msg(`와! 컴퓨터가 "
 function win(){fanfare();setStars(stars+5);$('winT').textContent='이겼다!';$('winP').textContent=`컴퓨터가 "${need}"(으)로 시작하는 낱말을 못 찾았어요. 별 5개 더! 기차가 ${chain.length}칸이에요.`;$('win').classList.add('show');speak('와! 이겼다! 정말 대단해!')}
 
 const PRAISE=['잘했어!','최고야!','멋져!','와, 대단해!','똑똑하다!','정답!'];
-function accept(w){add(w,'me');setStars(stars+1);burst();yay();const p=PRAISE[Math.floor(Math.random()*PRAISE.length)];msg(`${p} "${w}" 별 하나!`,'good');speak(p);
+function accept(w){add(w,'me');wPend++;if(wPend>=10)wFlush();setStars(stars+1);burst();yay();const p=PRAISE[Math.floor(Math.random()*PRAISE.length)];msg(`${p} "${w}" 별 하나!`,'good');speak(p);
  if(stars%10==0)setTimeout(()=>{msg(`별 ${stars}개 모았어! 정말 잘한다!`,'good')},1200);
  cpuTurn(w[w.length-1])}
 
@@ -282,14 +344,14 @@ $('passBtn').onclick=()=>{if(!need||busy)return;msg('괜찮아! 컴퓨터가 하
 
 /* 음성 입력 */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,micOk=false;
-function badge(){$('gradeBadge').textContent=opt.grade+'학년'+(EN()?' · 영어':'')}
+function badge(){$('gradeBadge').textContent=opt.grade+'학년'+(MATH()?' · 산수':EN()?' · 영어':'')}
 const UA=navigator.userAgent||'';const ANDROID=/Android/i.test(UA)||(/Linux/.test(UA)&&!/CrOS/.test(UA)&&navigator.maxTouchPoints>0);
 const INAPP=/KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\/|; wv\)/i.test(UA);const SAMSUNG=/SamsungBrowser/i.test(UA);
 const UA_NAME=INAPP?'앱 안 브라우저':SAMSUNG?'삼성 인터넷':/CriOS|Chrome/.test(UA)?'크롬':/Safari/.test(UA)?'사파리':'기타';
 if(INAPP||SAMSUNG||!SR){const w=$('warn');w.hidden=false;const chrome=ANDROID?`<br><a href="intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end">크롬으로 열기</a>`:'';
  w.innerHTML=(INAPP?'카톡·네이버 같은 앱 안에서는 말하기가 안 될 수 있어요.':SAMSUNG?'삼성 인터넷에서는 말하기가 잘 안 돼요.':'이 브라우저는 말하기를 지원하지 않아요.')+' 크롬으로 열어 주세요.'+chrome}
 const idleTxt=()=>opt.mic=='hold'?'누르고 있는 동안 말하기':'눌러서 말하기';
-function micUi(on){const b=$('micBtn');b.classList.toggle('on',on);$('micTxt').textContent=on?(holdMode?'말하고 나서 손을 떼요':'듣고 있어요… 말해 봐!'):idleTxt()}
+function micUi(on){const b=$('micBtn');b.classList.toggle('on',on);const mm=$('mMic');mm.classList.toggle('on',on);mm.textContent=on?'듣는 중…':'말로 하기';$('micTxt').textContent=on?(holdMode?'말하고 나서 손을 떼요':'듣고 있어요… 말해 봐!'):idleTxt()}
 let holdMode=false,holdDone=false;
 function same(a,b){let n=0;for(const c of a)if(b.includes(c))n++;return n}
 function pickHeard(list){const st=need?starts(need):null;const ok=w=>w.length>=2&&(!st||st.includes(w[0]))&&!used.has(w);
@@ -314,7 +376,7 @@ c=[...new Set(sc.map(x=>x[0]).slice(0,3).concat(c))].slice(0,3);
  const n=document.createElement('button');n.type='button';n.textContent='다시 말하기';n.style.background='var(--card)';n.style.boxShadow='0 5px 0 var(--line)';n.style.color='var(--ink)';n.style.fontSize='22px';n.style.border='3px solid var(--line)';n.onclick=()=>{box.innerHTML='';listen()};box.append(n)}
 let lastErr='';
 function diag(){$('diag').textContent=`점검: ${UA_NAME} · 음성인식 ${SR?'있음':'없음'}${lastErr?' · 마지막 오류 '+lastErr:''}`}
-function handle(text){const all=[];for(const a of (Array.isArray(text)?text:[text]))all.push(...tokens(a));const w=pickHeard(all);if(w){$('inp').value=w;check(w)}else showCands(all)}
+function handle(text){if(MATH()){mathHeard(Array.isArray(text)?text:[text]);return}const all=[];for(const a of (Array.isArray(text)?text:[text]))all.push(...tokens(a));const w=pickHeard(all);if(w){$('inp').value=w;check(w)}else showCands(all)}
 function listen(hold){if(busy)return;holdMode=!!hold;holdDone=false;
  if(!SR){msg(INAPP?'이 앱 안에서는 말하기가 안 돼요. 위의 [크롬으로 열기]를 눌러 주세요.':'이 브라우저에선 말하기가 안 돼요. 크롬으로 열어 주세요.','oops');return}
  if(rec){try{rec.stop()}catch(e){}return}
@@ -337,7 +399,7 @@ function listen(hold){if(busy)return;holdMode=!!hold;holdDone=false;
    if(!got&&finals){got=true;handle(finals);return}
    if(!got&&interim){got=true;handle(interim);return}
    if(!got&&started&&!$('cands').children.length)msg('잘 안 들렸어. 파란 버튼을 누르고 크게 말해 줘!','info')};
-  r0.start();micUi(true);msg(need?`"${EN()?need.toUpperCase():starts(need).join('" 또는 "')}"(으)로 시작하는 ${EN()?'영어 ':''}낱말을 말해 봐!`:'낱말을 크게 말해 봐!')}
+  r0.start();micUi(true);msg(MATH()?'답을 크게 말해 봐!':need?`"${EN()?need.toUpperCase():starts(need).join('" 또는 "')}"(으)로 시작하는 ${EN()?'영어 ':''}낱말을 말해 봐!`:'낱말을 크게 말해 봐!')}
  catch(e){clearTimeout(wd);rec=null;micUi(false);lastErr=String(e&&e.name||e);diag();msg('말하기를 시작하지 못했어요 ('+lastErr+'). 다시 눌러 줘!','oops')}}
 function autoListen(){if(opt.mic!='tap'||opt.auto!='1'||!SR||!micOk||busy||document.hidden)return;if($('win').classList.contains('show'))return;setTimeout(()=>{if(!rec&&!busy)listen()},250)}
 {const b=$('micBtn');let downAt=0;
@@ -398,15 +460,183 @@ $('dSkip').onclick=()=>{if(!dDone){const r=$('dRes');r.hidden=false;r.innerHTML=
 $('dCheck').onclick=dCheck;$('dNext').onclick=dNext;$('dYes').onclick=()=>dRight();$('dNo2').onclick=()=>dWrong();
 $('dInp').addEventListener('keydown',e=>{if(e.key=='Enter'){e.preventDefault();dDone?dNext():dCheck()}});
 function wmodeUi(){$('wType').hidden=opt.wmode!='type';$('wHand').hidden=opt.wmode!='hand';if(opt.wmode=='hand')setTimeout(padFit,30)}
-function gameUi(){const d=opt.game=='dict';$('dict').hidden=!d;$('play').hidden=d;$('scene').hidden=d;document.querySelector('h1').textContent=d?'받아쓰기':'끝말잇기 기차'}
-function startGame(){gameUi();if(opt.game=='dict'){try{speechSynthesis.cancel()}catch(e){}if(rec){try{rec.abort()}catch(e){}}dStart()}else newGame()}
+function gameUi(){const d=opt.game=='dict',m=MATH();$('dict').hidden=!d;$('play').hidden=d;$('scene').hidden=d;$('wordL').hidden=m;$('wordR').hidden=m;$('mathL').hidden=!m;$('mathR').hidden=!m;
+ const t=d?'받아쓰기':m?'산수 기차':'끝말잇기 기차';$('ttl').textContent=t;document.title=t;$('ovLang').hidden=m;$('ovOps').hidden=!m;badge();opsPaint()}
+function startGame(){gameUi();wFlush();if(opt.game=='dict'){try{speechSynthesis.cancel()}catch(e){}if(rec){try{rec.abort()}catch(e){}}dStart()}else if(MATH()){if(rec){try{rec.abort()}catch(e){}}mathNew()}else newGame()}
 
 function newGame(){used=new Set();chain=[];need=null;pending=null;$('win').classList.remove('show');drawTrain();$('say').innerHTML='';$('inp').value='';
  if(opt.first=='cpu'){msg('컴퓨터가 먼저 말해요. 마지막 글자로 시작하는 낱말을 이어 봐!');setNeed('?');need=null;$('nextTxt').textContent='컴퓨터 차례';$('altTxt').textContent='';cpuTurn(null)}
  else{need=null;$('ball').textContent='!';$('nextTxt').textContent='아무 낱말이나 먼저 말해 봐!';$('altTxt').textContent='';msg('네가 먼저! 좋아하는 낱말을 써 봐.')}}
 
 
-function seg(id,key){const el=$(id);const paint=()=>el.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==opt[key]));el.onclick=e=>{const b=e.target.closest('button');if(!b)return;opt[key]=b.dataset.v;store.set('opt',opt);paint();if(key=='mic')micUi(false);if(key=='wmode')wmodeUi();if(key=='game'){document.querySelectorAll('.games button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v==opt.game));if(!$('startOv').classList.contains('show'))startGame();else gameUi()}if(key=='lang'){document.querySelectorAll('.langs button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v==opt.lang));setLang();badge();if(!$('startOv').classList.contains('show'))startGame()}if(key=='grade'){document.querySelectorAll('.grades button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v==opt.grade));badge()}if(key=='snd'&&opt.snd=='0'&&window.speechSynthesis)speechSynthesis.cancel()};paint()}
+function seg(id,key){const el=$(id);const paint=()=>el.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==opt[key]));el.onclick=e=>{const b=e.target.closest('button');if(!b)return;opt[key]=b.dataset.v;store.set('opt',opt);paint();if(key=='mic')micUi(false);if(key=='wmode')wmodeUi();if(key=='game'){document.querySelectorAll('.games button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v==opt.game));setLang();if(!$('startOv').classList.contains('show'))startGame();else gameUi()}if(key=='lang'){document.querySelectorAll('.langs button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v==opt.lang));setLang();badge();if(!$('startOv').classList.contains('show'))startGame()}if(key=='grade'){document.querySelectorAll('.grades:not(.opsSeg) button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v==opt.grade));badge();opsPaint();if(MATH()&&!$('startOv').classList.contains('show'))startGame()}if(key=='snd'&&opt.snd=='0'&&window.speechSynthesis)speechSynthesis.cancel()};paint()}
+/* ===== 산수 기차: 맞힌 문제 하나가 기차 칸 하나 ===== */
+const OPG={'+':1,'-':1,'x':2,'/':3,'m':5};/* 처음 고를 수 있는 학년 */
+const avail=()=>Object.keys(OPG).filter(k=>OPG[k]<=+opt.grade);
+function opsOn(){const a=avail(),s=a.filter(k=>(opt.ops||'').includes(k));return s.length?s:a}
+function opsPaint(){const a=avail(),on=opsOn();document.querySelectorAll('.opsSeg button').forEach(b=>{const k=b.dataset.v;b.disabled=!a.includes(k);b.setAttribute('aria-pressed',on.includes(k));b.title=b.disabled?OPG[k]+'학년부터':''})}
+document.querySelectorAll('.opsSeg').forEach(el=>el.onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;const k=b.dataset.v;let s=opsOn();s=s.includes(k)?s.filter(x=>x!=k):s.concat(k);if(!s.length)return;opt.ops=s.join('');store.set('opt',opt);opsPaint();if(MATH()&&!$('startOv').classList.contains('show'))startGame()});
+
+const R=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+const pickA=a=>a[Math.floor(Math.random()*a.length)];
+/* n은 10^dp 배 한 정수 → "12.5" 같은 글자 */
+function fx(n,dp){let s=String(Math.abs(n));if(dp>0){s=s.padStart(dp+1,'0');s=(s.slice(0,-dp)+'.'+s.slice(-dp)).replace(/\.?0+$/,'')}return(n<0?'-':'')+s}
+const P=(q,ans,hint,f)=>({q,ans:ans.map(String),hint,f:f||null});
+const digits=n=>String(n).length;
+/* 소수 두 개 (소수 첫째·둘째 자리) */
+function dec2(max){const da=pickA([1,2]),db=pickA([1,2]);let A=R(11,da==1?max/10|0:max),B=R(11,db==1?max/10|0:max);const D=Math.max(da,db);return{A:A*10**(D-da),B:B*10**(D-db),D,sa:fx(A,da),sb:fx(B,db)}}
+const DECH=['소수점끼리 줄을 맞춰서 세로로 써 봐!','자리 수가 다르면 끝에 0을 붙여서 맞춰 봐. 1.5는 1.50이랑 같아!'];
+
+function genAdd(g){
+ if(g==1){if(Math.random()<.65){const a=R(2,9),b=R(1,9);return P(`${a} + ${b}`,[a+b],a+b>10?[`${a}에 ${10-a}를 더하면 10이 돼. 10 + ${b-(10-a)} = ?`]:[`손가락으로 ${a}에서 ${b}만큼 더 세어 봐!`])}
+  const t=R(1,8),u=R(0,8),b=R(1,9-u),a=t*10+u;return P(`${a} + ${b}`,[a+b],[`일의 자리끼리 먼저: ${u} + ${b} = ${u+b}`,`십의 자리 ${t*10}은 그대로!`])}
+ if(g>=4&&Math.random()<(g==4?.6:.7)){const d=dec2(g==4?999:2999);return P(`${d.sa} + ${d.sb}`,[fx(d.A+d.B,d.D)],DECH)}
+ const[a,b]=g==2?[R(15,89),R(12,89)]:g==3?[R(105,899),R(105,899)]:[R(1005,8999),R(105,999)];
+ return P(`${a} + ${b}`,[a+b],[`일의 자리끼리 먼저 더해 봐: ${a%10} + ${b%10} = ${a%10+b%10}`,'10이 넘으면 윗자리로 1을 올려 줘!'])}
+
+function genSub(g){
+ if(g==1){if(Math.random()<.65){const a=R(3,18),b=R(a>9?a-9:1,Math.min(9,a-1));return P(`${a} − ${b}`,[a-b],a>10&&b>a-10?[`먼저 ${a-10}을 빼서 10을 만들어: ${a} − ${a-10} = 10. 10 − ${b-(a-10)} = ?`]:[`${a}에서 ${b}만큼 거꾸로 세어 봐!`])}
+  const t=R(1,9),u=R(1,9),b=R(1,u),a=t*10+u;return P(`${a} − ${b}`,[a-b],[`일의 자리끼리: ${u} − ${b} = ${u-b}`,`십의 자리 ${t*10}은 그대로!`])}
+ if(g>=4&&Math.random()<(g==4?.6:.7)){const d=dec2(g==4?999:2999);let A=d.A,B=d.B,sa=d.sa,sb=d.sb;if(A<B){[A,B]=[B,A];[sa,sb]=[sb,sa]}if(A==B)A+=10**d.D;return P(`${fx(A,d.D)} − ${sb}`,[fx(A-B,d.D)],DECH)}
+ let a,b;if(g==2){a=R(30,99);b=R(11,a-5)}else if(g==3){a=R(300,999);b=R(101,a-50)}else{a=R(2000,9999);b=R(105,a-500)}
+ return P(`${a} − ${b}`,[a-b],[`일의 자리끼리 먼저 빼 봐: ${a%10} − ${b%10}`,'빼기가 안 되면 윗자리에서 10을 빌려 와!'])}
+
+function genMul(g){const r=Math.random();
+ const gugu=()=>{const a=R(2,9),b=R(1,9);return P(`${a} × ${b}`,[a*b],[`${a}단이야!`,`${a}를 ${b}번 더해: ${Array(b).fill(a).join(' + ')}`])};
+ const split1=(a,b)=>{const h=a-a%10,u=a%10;return P(`${a} × ${b}`,[a*b],[`${a}를 ${h}와 ${u}로 나눠서 곱해 봐: ${h} × ${b} = ${h*b}`,`${u} × ${b} = ${u*b}. 둘을 더하면?`])};
+ const split2=(a,b)=>{const t=b-b%10,u=b%10;return P(`${a} × ${b}`,[a*b],[`${a} × ${t} 와 ${a} × ${u} 를 따로 구해서 더해 봐!`,`${a} × ${t} = ${a*t}`])};
+ const decM=(A,da,B,db)=>{const D=da+db;return P(`${fx(A,da)} × ${fx(B,db)}`,[fx(A*B,D)],[`소수점은 잠깐 빼고 자연수처럼 곱해 봐: ${A} × ${B} = ${A*B}`,`소수점 아래 자리 수가 모두 ${D}개니까, 오른쪽에서 ${D}칸 앞에 소수점을 찍어!`])};
+ if(g==2)return gugu();
+ if(g==3){if(r<.35)return gugu();if(r<.75)return split1(R(11,99),R(2,9));return Math.random()<.5?split1(R(101,499),R(2,9)):split2(R(11,49),R(11,39))}
+ if(g==4){if(r<.3)return split2(R(11,99),R(11,99));if(r<.8)return split2(R(101,999),R(11,99));return split1(R(11,99),R(2,9))}
+ if(g==5){if(r<.45){const da=pickA([1,2]);return decM(R(11,da==1?99:299),da,R(2,9),0)}if(r<.75)return decM(R(2,19),1,R(2,9),1);return split2(R(101,999),R(11,99))}
+ if(r<.5)return decM(R(11,99),1,R(11,49),1);if(r<.75)return decM(R(101,999),2,R(2,9),0);return decM(R(11,99),2,R(2,9),1)}
+
+function genDiv(g){const r=Math.random();
+ const exact=(b,q)=>P(`${b*q} ÷ ${b}`,[q],[`${b} × ? = ${b*q} 에서 ?를 찾아 봐!`,b<10&&q<10?`${b}단을 떠올려 봐!`:`${b} × 10 = ${b*10} 부터 시작해 봐.`]);
+ const rem=(b,q,m)=>{const a=b*q+m;return P(`${a} ÷ ${b}`,[q,m],[`${b} × ?가 ${a}를 넘지 않는 가장 큰 수를 찾아 봐!`,`${b} × ${q} = ${b*q}. 남은 수가 나머지야!`],['몫','나머지'])};
+ if(g==3){if(r<.55)return exact(R(2,9),R(1,9));const b=R(2,9),m=R(0,b-1),q=R(Math.max(2,Math.ceil((10-m)/b)),Math.floor((99-m)/b));return rem(b,q,m)}
+ if(g==4){if(r<.3){const b=R(2,9),m=R(0,b-1);return rem(b,R(Math.max(2,Math.ceil((10-m)/b)),Math.floor((99-m)/b)),m)}const b=R(11,59),m=R(0,b-1);return rem(b,R(Math.max(2,Math.ceil((100-m)/b)),Math.floor((999-m)/b)),m)}
+ if(g==5)return exact(R(2,25),R(12,99));
+ if(r<.5){const b=R(2,9),dp=pickA([1,1,2]),Q=R(11,dp==1?199:999);return P(`${fx(b*Q,dp)} ÷ ${b}`,[fx(Q,dp)],['소수점은 그대로 내려 쓰고 자연수처럼 나눠 봐!',`${b*Q} ÷ ${b} = ${Q}. 소수점은 어디에 찍을까?`])}
+ const B=R(2,25),q=R(2,15);return P(`${fx(B*q,1)} ÷ ${fx(B,1)}`,[q],['나누는 수와 나뉘는 수에 똑같이 10을 곱해도 몫은 같아!',`${B*q} ÷ ${B} 로 바꿔서 풀어 봐.`])}
+
+function genMix(g){const T=[
+ ()=>{const a=R(2,30),b=R(2,9),c=R(2,9);return[`${a} + ${b} × ${c}`,a+b*c,`곱셈 먼저! ${b} × ${c} = ${b*c}`]},
+ ()=>{const b=R(2,9),c=R(2,9),a=R(b*c+1,b*c+40);return[`${a} − ${b} × ${c}`,a-b*c,`곱셈 먼저! ${b} × ${c} = ${b*c}`]},
+ ()=>{const a=R(2,9),b=R(2,9),c=R(1,a*b-1);return[`${a} × ${b} − ${c}`,a*b-c,`곱셈 먼저! ${a} × ${b} = ${a*b}`]},
+ ()=>{const a=R(2,20),b=R(2,20),c=R(2,6);return[`(${a} + ${b}) × ${c}`,(a+b)*c,`괄호 먼저! ${a} + ${b} = ${a+b}`]},
+ ()=>{const b=R(2,9),q=R(2,9),c=R(2,30);return[`${b*q} ÷ ${b} + ${c}`,q+c,`나눗셈 먼저! ${b*q} ÷ ${b} = ${q}`]},
+ ()=>{const c=R(2,9),q=R(2,9),b=R(1,30);return[`(${c*q+b} − ${b}) ÷ ${c}`,q,`괄호 먼저! ${c*q+b} − ${b} = ${c*q}`]},
+ ()=>{const a=R(10,60),b=R(5,40),c=R(1,a+b-1);return[`${a} + ${b} − ${c}`,a+b-c,`앞에서부터 차례로! ${a} + ${b} = ${a+b}`]}];
+ if(g>=6)T.push(
+ ()=>{const a=R(2,6),b=R(2,9),c=R(2,9),d=R(1,a*(b+c)-1);return[`${a} × (${b} + ${c}) − ${d}`,a*(b+c)-d,`괄호 먼저! ${b} + ${c} = ${b+c}`]},
+ ()=>{const c=R(2,9),q=R(2,6),s=c*q,a=R(1,s-1),d=R(2,5);return[`(${a} + ${s-a}) ÷ ${c} × ${d}`,q*d,`괄호 먼저! ${a} + ${s-a} = ${s}`]});
+ const[q,a,h]=pickA(T)();return P(q,[a],['괄호가 있으면 괄호 먼저, 그다음 곱셈·나눗셈, 마지막에 덧셈·뺄셈!',h])}
+
+const GEN={'+':genAdd,'-':genSub,'x':genMul,'/':genDiv,'m':genMix};
+let mq=[],mi=0,mCur=null,mIn=[],mF=0,mTries=0,mHintN=0,mOk=0,mWrong=[],mBusy=false,mRetry=null;
+function mMake(n){const g=+opt.grade,ops=opsOn(),seen=new Set(),out=[];for(let i=0;i<n*4&&out.length<n;i++){const p=GEN[pickA(ops)](g);if(seen.has(p.q))continue;seen.add(p.q);out.push(p)}return out}
+function mathNew(list){mRetry=null;$('win').classList.remove('show');chain=[];used=new Set();need=null;drawTrain();mq=list||mMake(+opt.mn||10);mi=0;mOk=0;mWrong=[];
+ msg(list?'틀린 문제를 다시 풀어 보자! 이번엔 맞힐 수 있어.':'문제를 맞힐 때마다 기차 칸이 하나씩 붙어!');mShow()}
+function sayQ(q){return q.replace(/\(/g,'괄호 ').replace(/\)/g,' ').replace(/ \+ /g,' 더하기 ').replace(/ − /g,' 빼기 ').replace(/ × /g,' 곱하기 ').replace(/ ÷ /g,' 나누기 ')}
+function mSpeak(){if(mCur)speak(sayQ(mCur.q)+(mCur.f?'. 몫과 나머지를 구해 봐.':'는?'))}
+function mShow(){mCur=mq[mi];mIn=mCur.ans.map(()=>'');mF=0;mTries=0;mHintN=0;mBusy=false;
+ $('mProg').textContent=`${mi+1}번 문제 · ${mq.length}개 중`;$('dotKey').style.visibility=+opt.grade>=4?'visible':'hidden';mDraw();mSpeak()}
+function mDraw(){const q=mCur.q.replace(/[+−×÷]/g,m=>`<span class="op">${m}</span>`);
+ const box=i=>`<button type="button" class="abox${i==mF?' cur':''}" data-i="${i}">${mCur.f?`<small>${mCur.f[i]}</small>`:''}${mIn[i]?mIn[i]:'<span class="ph">?</span>'}</button>`;
+ $('mq').innerHTML=`<span>${q}</span><span class="op">=</span>`+(mCur.f?`${box(0)}<span class="dots">…</span>${box(1)}`:box(0))}
+$('mq').onclick=e=>{const b=e.target.closest('.abox');if(!b)return;mF=+b.dataset.i;mDraw()};
+function mKey(k){if(!mCur||mBusy)return;
+ if(k=='ok'){mOkPress();return}
+ if(k=='b'){if(mIn[mF])mIn[mF]=mIn[mF].slice(0,-1);else if(mF>0)mF--;mDraw();return}
+ let v=mIn[mF];if(k=='.'&&(v.includes('.')||+opt.grade<4))return;if(v.length>=8)return;if(k=='.'&&!v)v='0';if(v=='0'&&k!='.')v='';mIn[mF]=v+k;mDraw()}
+$('kpad').onclick=e=>{const b=e.target.closest('button');if(!b)return;unlock();mKey(b.dataset.k)};
+function mOkPress(){if(!mIn[mF]){msg('숫자 버튼을 눌러서 답을 써 줘!','info');return}
+ const nx=mIn.findIndex(v=>!v);if(nx>=0){mF=nx;mDraw();msg(`이제 ${mCur.f?mCur.f[nx]:'답'}를 써 줘!`,'info');return}mCheck()}
+const same2=(a,b)=>a!==''&&parseFloat(a)===parseFloat(b)&&/^\d*\.?\d+$|^\d+\.?$/.test(a);
+function ansTxt(p){return p.f?`몫 ${p.ans[0]}, 나머지 ${p.ans[1]}`:p.ans[0]}
+function mCar(ok){const p=mCur;chain.push({w:`${p.q.replace(/ /g,'')}=${p.f?p.ans[0]+'…'+p.ans[1]:p.ans[0]}`,who:ok?'me':'cpu',s:ok?`${mi+1}번`:'도움 받음'});drawTrain()}
+function mCheck(){const p=mCur;
+ if(p.ans.every((a,i)=>same2(mIn[i],a))){mBusy=true;mOk++;mCar(true);setStars(stars+1);burst();yay();const w=PRAISE[Math.floor(Math.random()*PRAISE.length)];msg(`${w} ${ansTxt(p)} 맞아! 별 하나!`,'good');speak(w);setTimeout(mNext,1300);return}
+ mTries++;oops();
+ if(mTries<2){const ht=p.hint[0];msg(`아깝다! 다시 해 볼까? 힌트: ${ht}`,'oops');mHintN=Math.max(mHintN,1);mIn=p.ans.map(()=>'');mF=0;mDraw();return}
+ mGive(`정답은 ${ansTxt(p)}야. 괜찮아, 다음엔 맞힐 수 있어!`)}
+function mGive(t){const p=mCur;mBusy=true;mWrong.push(p);mIn=p.ans.slice();mDraw();mCar(false);msg(t,'info');speak('정답은 '+(p.f?`몫 ${p.ans[0]}, 나머지 ${p.ans[1]}`:p.ans[0]));setTimeout(mNext,2600)}
+function mNext(){mi++;if(mi<mq.length){mShow();return}
+ mCur=null;const n=mq.length,bonus=mOk==n?5:mOk>=n*.7?3:1;fanfare();setStars(stars+bonus);
+ $('winT').textContent=mOk==n?'다 맞혔다!':'도착!';$('winP').textContent=`${n}문제 중 ${mOk}문제 맞혔어요. 별 ${bonus}개 더! 기차가 ${n}칸이에요.`;
+ mRetry=mWrong.length?mWrong.slice():null;const rb=$('winRetry');rb.hidden=!mRetry;rb.textContent=`틀린 ${mWrong.length}문제 다시`;
+ $('winP').textContent+=kkMe()?' 랭킹에 올렸어요!':' [랭킹]에서 로그인하면 점수가 랭킹에 올라가요.';kkPost('math',mOk,n);
+ $('win').classList.add('show');speak(mOk==n?'와! 다 맞혔어! 정말 대단해!':'도착! 정말 잘했어!')}
+$('winRetry').onclick=()=>{unlock();const l=mRetry;$('winRetry').hidden=true;if(l)mathNew(l.sort(()=>Math.random()-.5))};
+$('mHint').onclick=()=>{if(!mCur||mBusy)return;const p=mCur,h=p.hint;
+ if(mHintN<h.length){msg('힌트: '+h[mHintN],'info');mHintN++;return}
+ const a=p.ans[0];msg(`힌트: ${p.f?'몫은 ':'답은 '}${a.replace('.','').length}자리 수${a.includes('.')?'(소수)':''}야. 맨 앞 숫자는 ${a[0]}!`,'info')};
+$('mPass').onclick=()=>{if(!mCur||mBusy)return;mGive(`괜찮아! 정답은 ${ansTxt(mCur)}야. 같이 기억해 두자!`)};
+$('mSay').onclick=()=>{unlock();mSpeak()};
+$('mMic').onclick=()=>{unlock();if(!mCur||mBusy)return;listen(false)};
+/* 말로 한 답 → 숫자 */
+const KD={영:0,공:0,일:1,이:2,삼:3,사:4,오:5,육:6,륙:6,칠:7,팔:8,구:9},KU={십:10,백:100,천:1000};
+const NAT={하나:1,한:1,둘:2,두:2,셋:3,세:3,넷:4,네:4,다섯:5,여섯:6,일곱:7,여덟:8,아홉:9},NT={스물:20,스무:20,서른:30,마흔:40,쉰:50,예순:60,일흔:70,여든:80,아흔:90,열:10};
+function koNum(t){if(!t)return null;
+ if(t.includes('점')){const[i,f]=t.split('점');const a=i?koNum(i):0;if(a==null)return null;if(!f)return a;let d='';for(const c of f){if(!(c in KD))return null;d+=KD[c]}return a+'.'+d}
+ if(/^[영공일이삼사오육륙칠팔구십백천만]+$/.test(t)){let tot=0,sec=0,num=0;for(const c of t){if(c in KD)num=KD[c];else if(c=='만'){tot+=((sec+num)||1)*10000;sec=0;num=0}else{sec+=(num||1)*KU[c];num=0}}return String(tot+sec+num)}
+ let n=0,s=t;for(const k in NT)if(s.startsWith(k)){n=NT[k];s=s.slice(k.length);break}
+ if(!s)return n?String(n):null;if(s in NAT)return String(n+NAT[s]);return null}
+function nums(s){s=(s||'').replace(/,/g,'');const d=s.match(/\d+(\.\d+)?/g);if(d)return d;const out=[];
+ for(let w of s.split(/[\s.?!]+/)){w=w.replace(/(이에요|예요|이야|입니다|이요|요|야|은|는|이|개)$/,'');if(w=='몫'||w=='나머지'||!w)continue;w=w.replace(/^(몫|나머지)/,'');const v=koNum(w);if(v!=null)out.push(v)}return out}
+function mathHeard(list){if(!mCur||mBusy)return;const need=mCur.ans.length;let got=null;
+ for(const a of list){const n=nums(a);if(n.length>=need){got=n.slice(0,need);break}if(!got&&n.length)got=n}
+ if(!got){msg('숫자를 잘 못 들었어. 다시 말하거나 숫자 버튼을 눌러 줘!','oops');return}
+ $('heard').textContent='';got.forEach((v,i)=>mIn[i]=v);mF=Math.min(got.length,need-1);mDraw();
+ if(got.length>=need)mCheck();else mOkPress()}
+document.addEventListener('keydown',e=>{if(!MATH()||e.target.tagName=='INPUT'||e.ctrlKey||e.metaKey||e.altKey)return;if(document.querySelector('.win.show'))return;
+ if(/^[0-9.]$/.test(e.key))mKey(e.key);else if(e.key=='Backspace')mKey('b');else if(e.key=='Enter'&&!e.target.closest('button'))mKey('ok');else return;e.preventDefault()});
+
+/* ===== 랭킹전: 닉네임 + 숫자 4자리 (서버 panocheck-usage 워커 /kk/) ===== */
+const KK='https://panocheck-usage.panocheck.workers.dev';
+let wPend=0,rkG=null,rkGr=null;
+const kkMe=()=>store.get('kkme',null);
+async function kkCall(p,body){const r=await fetch(KK+p,body?{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(body)}:{});let j={};try{j=await r.json()}catch(e){}return{st:r.status,j}}
+function kkPost(game,ok,n,beacon){const me=kkMe();if(!me||!ok)return;const b={tok:me.tok,game,grade:+opt.grade,ok,n};
+ if(beacon&&navigator.sendBeacon){try{navigator.sendBeacon(KK+'/kk/score',new Blob([JSON.stringify(b)],{type:'text/plain'}))}catch(e){}return}
+ kkCall('/kk/score',b).then(r=>{if(r.st==401){store.set('kkme',null);msg('랭킹에서 다시 로그인해 줘!','info')}}).catch(()=>{})}
+function wFlush(beacon){if(wPend>0){const k=Math.min(wPend,40);wPend=0;kkPost('word',k,k,beacon)}}
+addEventListener('pagehide',()=>wFlush(true));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)wFlush(true)});
+function rkMsg(t){const m=$('rkMsg');m.hidden=!t;m.textContent=t||''}
+function rkPaint(){const me=kkMe();$('rkLogin').hidden=!!me;$('rkIn').hidden=!me;$('rkMe').textContent=me?me.nick:'';
+ $('rkGame').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==rkG));
+ $('rkGrade').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==rkGr));
+ $('rkHow').textContent=rkG=='math'?'산수: 한 판에 맞힌 문제 수를 모두 더한 점수예요. 학년마다 따로 겨뤄요.':'끝말잇기: 내가 이은 낱말 수를 모두 더한 점수예요. 학년마다 따로 겨뤄요.'}
+async function rkLoad(){const l=$('rkList');l.innerHTML='<li>불러오는 중…</li>';
+ try{const r=await kkCall(`/kk/rank?game=${rkG}&grade=${rkGr}`);if(r.st!=200)throw 0;const rows=r.j.rows||[];const me=kkMe();l.innerHTML='';
+  if(!rows.length){l.innerHTML='<li>아직 아무도 없어요. 1등이 되어 봐!</li>';return}
+  rows.forEach((x,i)=>{const li=document.createElement('li');if(me&&x.nick==me.nick)li.className='me';
+   li.innerHTML=`<span class="no">${i+1}</span><span class="nm"></span><span class="pt"></span>`;li.querySelector('.nm').textContent=x.nick;
+   const sm=document.createElement('small');sm.textContent=`${x.plays}판 · 최고 ${x.best}`;li.querySelector('.nm').append(sm);li.querySelector('.pt').textContent=x.total+'점';l.append(li)})}
+ catch(e){l.innerHTML='<li>인터넷이 안 돼서 랭킹을 못 불러왔어요.</li>'}}
+function rkOpen(){rkG=MATH()?'math':'word';rkGr=opt.grade;rkMsg('');rkPaint();$('rankOv').classList.add('show');rkLoad()}
+$('rankBtn').onclick=()=>{unlock();rkOpen()};
+$('rkClose').onclick=()=>$('rankOv').classList.remove('show');
+$('rkGame').onclick=e=>{const b=e.target.closest('button');if(!b)return;rkG=b.dataset.v;rkPaint();rkLoad()};
+$('rkGrade').onclick=e=>{const b=e.target.closest('button');if(!b)return;rkGr=b.dataset.v;rkPaint();rkLoad()};
+$('rkPin').addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,4)});
+$('rkPin').addEventListener('keydown',e=>{if(e.key=='Enter')$('rkGo').click()});
+$('rkGo').onclick=async()=>{const nick=$('rkNick').value.trim(),pin=$('rkPin').value;
+ if([...nick].length<2){rkMsg('닉네임을 두 글자 넘게 써 줘!');return}if(!/^\d{4}$/.test(pin)){rkMsg('숫자 4자리를 써 줘!');return}
+ rkMsg('들어가는 중…');$('rkGo').disabled=true;
+ try{const r=await kkCall('/kk/join',{nick,pin});const j=r.j;
+  if(r.st==200){store.set('kkme',{tok:j.tok,nick:j.nick});$('rkPin').value='';rkMsg(j.made?`반가워, ${j.nick}! 이제 점수가 랭킹에 올라가요.`:`다시 왔구나, ${j.nick}!`);rkPaint();rkLoad();yay()}
+  else if(j.error=='wrong')rkMsg(j.left?`숫자가 달라요. ${j.left}번 더 할 수 있어요. 처음 쓰는 닉네임이면 다른 사람이 이미 쓰고 있는 거예요.`:'5번 틀려서 15분 동안 쉬어야 해요.');
+  else if(j.error=='locked')rkMsg(`숫자를 여러 번 틀렸어요. ${j.wait}분 뒤에 다시 해 줘.`);
+  else if(j.error=='nick')rkMsg('닉네임은 2~10글자로 써 줘! (< > 같은 기호는 안 돼요)');
+  else rkMsg('잠깐 안 됐어요. 다시 눌러 줘!')}
+ catch(e){rkMsg('인터넷이 안 돼요. 와이파이를 확인해 줘!')}
+ $('rkGo').disabled=false};
+$('rkOut').onclick=()=>{wFlush();store.set('kkme',null);rkMsg('나갔어요. 다시 들어오려면 닉네임과 숫자를 써 줘.');rkPaint();rkLoad()};
+seg('mnSeg','mn');
 seg('gameSeg','game');seg('gameSeg2','game');seg('wSeg','wmode');seg('langSeg','lang');seg('langSeg2','lang');seg('gradeSeg','grade');seg('gradeSeg2','grade');seg('firstSeg','first');seg('sndSeg','snd');seg('autoSeg','auto');seg('micSeg','mic');micUi(false);diag();badge();wmodeUi();gameUi();
 $('typeBtn').onclick=()=>{const f=$('form');f.hidden=!f.hidden;$('typeBtn').textContent=f.hidden?'글자로 쓰기':'글자 닫기';if(!f.hidden)$('inp').focus();else $('inp').blur()};
 $('form').addEventListener('submit',()=>{$('inp').blur()});
@@ -416,7 +646,7 @@ $('forgetBtn').onclick=()=>{learned=[];store.set('learned',learned);$('learnN').
 $('star').textContent=stars;$('learnN').textContent=learned.length;$('bestN').textContent=best;
 $('gradeBadge').onclick=()=>$('startOv').classList.add('show');
 $('startBtn').onclick=()=>{unlock();tone([[523,.12],[784,.2]]);$('startOv').classList.remove('show');startGame()};
-$('newBtn').onclick=()=>{unlock();startGame()};$('winBtn').onclick=()=>{unlock();newGame()};
+$('newBtn').onclick=()=>{unlock();startGame()};$('winBtn').onclick=()=>{unlock();startGame()};
 }
 </script>
 </body>
