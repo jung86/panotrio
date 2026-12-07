@@ -71,6 +71,8 @@ const pickMtype = async (p, k = 'hyper') => {          // 파노측정 들어갈
   await shot(p, cardOf(p, '#segMode'), 'm-mode');
   await shot(p, cardOf(p, '#chart'), 'm-chart');
   await shot(p, '#psuCard', 'm-psu');
+  await shot(p, '#prCard', 'm-precise');                    // 정밀 측정 · 다이노 (앱 2026-12-04k)
+  await shot(p, '#dyCard', 'm-dyno');
   await p.evaluate(() => { location.hash = '#home'; }); await S.wait(1500);
   await shot(p, '#homeHud', 'home-meas');                    // 재는 중: 계기판 대신 큰 숫자
   await p.evaluate(() => { location.hash = '#measure'; }); await S.wait(600);
@@ -96,9 +98,9 @@ const pickMtype = async (p, k = 'hyper') => {          // 파노측정 들어갈
   S = await open('shots', { record: false }); p = S.p;
   await quickStick(S);
   await p.click('#tileClean'); await S.wait(1200);
-  await vshot(p, 'clean');
+  await shot(p, cardOf(p, '#cPer'), 'clean');              // 설정 카드 (앱 2026-12-05a)
   await p.evaluate(() => { location.hash = '#breakin'; }); await S.wait(1200);
-  await vshot(p, 'breakin');
+  await shot(p, cardOf(p, '#bTl'), 'breakin');             // 설정 카드 (앱 2026-12-05b)
   await p.evaluate(() => { document.querySelectorAll('#breakin details.fold, details.fold').forEach(d => d.open = true); }); await S.wait(300);
   await p.evaluate(() => { location.hash = '#settings'; }); await S.wait(1500);
   if (await p.locator('#nickCard').isVisible()) { await p.fill('#nickIn', '야멍멍'); await shot(p, '#nickCard', 'set-name'); }
