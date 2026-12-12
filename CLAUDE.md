@@ -24,6 +24,7 @@
 
 ## 3. 현재 버전 (2026-11-25 기준)
 
+- 앱: **2026-12-12a** (12-12a: 오류 #92 「안드로이드 USB 전원공급기 연결 실패: transferOut A transfer error」, 다시 연결할 때마다 「연결이 끊겼습니다」. 12-11b 회귀 아님(바뀐 곳은 모두 ble 전용). 장치는 열리는데 USB 읽기·쓰기가 모두 실패 = DPS USB 데이터 경로가 멈춘 상태. dpsOpenUsb: claim 뒤 in/out clearHalt, 읽기 오류는 clearHalt하며 3번까지 다시, link.reset(dev.reset()+close). dpsConnect: dpsAfterOpen이 usb NetworkError/transfer error면 USB 초기화 → getDevices로 다시 찾기(최대 5초) → 한 번 더 연결. 연결 중엔 dpsLost가 「끊겼습니다」 알림 안 띄움. 가상 WebUSB(초기화 전엔 전송 오류)로 시험.)
 - 앱: **2026-12-11b** (12-11b: 오류 #89 「전원공급기 멈춤 감지 (ble, 마지막 값 6초 전)」. CoreS3 경유는 CoreS3가 6초 응답 없으면 스스로 DPS를 다시 열고(3.27) 그동안 RMD=0이라, 폰이 6초에 dpsRecover하면 dpsBleOk가 거짓이라 다시 연결이 USB 쪽으로 가서 실패했음. ble는 멈춤 판단 15초, dpsRecover가 ble면 dpsBleOk를 최대 10초 기다린 뒤 연결, 최근 1.2초 안에 값이 왔으면 폰 폴 생략(CoreS3가 1초마다 폴해서 넘겨 줌), 조용한 CoreS3 연결 실패도 diag에 남김.)
 - 앱: **2026-12-11a** (12-11a: 사용자 보고 「CoreS3 연결 후 모터클리닝 [시작] → 시작하지 못했습니다: 전원공급기 쓰기 시간 초과」. CoreS3 경유(dps.link.kind 'ble') 쓰기는 스틱 GATT 큐(gattQ)에서 INFO 읽기·'W'·'R'·'U' 등 뒤에 기다리는데 dpsSend 제한이 USB용 1.5초라 시작 때 넘었음. ble는 12초(gatt 자체가 시도마다 8초 제한), USB·시리얼은 1.5초 그대로.)
 - 앱: **2026-12-09a** (12-09a: 오류 #84 「출력 켜고 길들이기·측정 중 다른 앱 갔다 오면 돌린 시간이 리셋」. 숨겨져 있으면 runRender 타이머가 멈춰 돌아왔을 때 3초 넘는 틈을 멈춤으로 봤음. visibilitychange로 runT.hidAt(숨긴 시각)·visAt(돌아온 시각)을 적고, 숨길 때 돌고 있었고(hidAt−last<1.5초) 돌아온 뒤 8초 안에 다시 돌면 t0를 이어감. 멈춘 뒤에 숨긴 경우는 그대로 00:00부터.)
