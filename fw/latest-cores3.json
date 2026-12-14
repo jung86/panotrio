@@ -1,9 +1,9 @@
 {
- "ver": "3.28",
- "size": 2059952,
- "sha256": "04433550e4c6b13fd236d86c4690f147b81576e106760b016446c0cf809f9b69",
- "sig": "B5HLGsWrJI7QCwOvwU36Ih7gsPcHPIsfNBvnL0VOMqnJkPEhp9-vWHvtaGR_mLL7z2h-GWaaL3j6zRx2FVtCAQ",
+ "ver": "3.32",
+ "size": 2094816,
+ "sha256": "ff4b40ee9befe03109d676c7d560886ef216beef4c14caff00a5cf1ad56e3ff5",
+ "sig": "1AQAR5DmvUg8yid9UVq8V-xcpve6fpFJ88fPG4oSMvY-Sh6ihlVI-Yatn1hxH7CMJNIrR6TB1beEdrgiCVfEEA",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.28.app.bin",
- "note": "CoreS3: 폰에서 들어간 화면(파노측정·길들이기·청소·설정)으로 코어 화면도 바뀜 · 측정 화면에 전압·전류, 전원·방향·모드 버튼"
+ "bin": "fw/PanoCheck-C3-3.32.app.bin",
+ "note": "CoreS3: 코뮤 리플 보드(G10)를 꽂으면 코뮤 점수·파형 화면이 생겨요 · 측정 화면에 모터 돌린 시간"
 }
