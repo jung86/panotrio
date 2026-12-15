@@ -1,9 +1,9 @@
 {
- "ver": "3.34",
- "size": 2095696,
- "sha256": "1c0cfe498afc5b87fca0096b679200f5a912b8d2e50f37b143bd3b56090cc61f",
- "sig": "mpoVjM1X9bpI-5UxjxcbWfwbFkWa2F-W-EbxLkLxkwUBCONTvMku0pqmXMs6MuBr_za_SW7cfhcDyosLPtk4og",
+ "ver": "3.35",
+ "size": 2095616,
+ "sha256": "b75e67bfe849451452f836b4654ebfd603ef8a063a0db1c764c03ccb17413183",
+ "sig": "mdfSUcnalsu7QALzk-IhUkykqpUd5vXB0gWcPYmNw4WPyronU4aPCL00UpsOdNKLBbF6StXfiftXpyQg8ZZZUw",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.34.app.bin",
- "note": "CoreS3: 정역 버튼 두 색 LED (정방향 초록, 역방향 빨강)"
+ "bin": "fw/PanoCheck-C3-3.35.app.bin",
+ "note": "CoreS3: 뒤판 안 열고 연결 (코뮤 측정 Port A G1, 정역 버튼 초록 LED Port C)"
 }
