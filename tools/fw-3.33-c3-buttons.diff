@@ -1,0 +1,116 @@
+--- build-3.32/new/PanoTrio/PanoTrio.ino	2026-12-14 12:59:28.075006100 +0900
++++ build-3.33/new/PanoTrio/PanoTrio.ino	2026-12-15 22:32:30.624624900 +0900
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.32";
++static const char* const APP_VER  = "3.33";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -162,7 +162,7 @@
+ static bool     gRelayKeepPower = false;                 // 3.18 CoreS3 remote: the 5 V bus stays on (USB host), relay pins stay driven
+ // 3.18 CoreS3 remote break-in (pano_remote.h); stubs on the other sticks
+ static void rmtY(const uint8_t* v, size_t len); static void rmtZ(uint8_t v); static void rmtInfo(char* o, size_t n); static bool rmtBusy(); static bool rmtActive(); static bool rmtStayOn();
+-static void rmtButton(); static void rmtUi(uint8_t v); static void rmtSerial(const char* s); static bool rmtScreen(bool force); static bool rmtAvail();
++static void rmtButton(); static bool rmtLocalBtn(int kind); static void rmtUi(uint8_t v); static void rmtSerial(const char* s); static bool rmtScreen(bool force); static bool rmtAvail();
+ static void rplSerial(const char* s);                    // 3.32 ripple board (CoreS3)
+ static uint8_t  gOffMin = 10;                            // stick turns off after this many idle minutes (0 = never)
+ static bool     gSave   = true;                          // slower CPU while no motor is running
+@@ -2270,6 +2270,7 @@
+   if (!armed) return;
+   armed = false;
+   if (rmtBusy()) { rmtButton(); return; }              // 3.18: a station button stops a remote break-in
++  if (rmtLocalBtn(lv)) { markActive(); if (gDimmed) { gDimmed = false; M5.Display.setBrightness(gBright); } if (Serial) Serial.printf("BTN local %d\n", lv); return; }   // 3.33 CoreS3: done here, no phone needed
+   gBtnSeq++; gBtnKind = (uint8_t)lv;
+   markActive(); if (gDimmed) { gDimmed = false; M5.Display.setBrightness(gBright); }
+   if (!bleConn) showBanner("CONNECT APP", 0xC800, 1500);
+@@ -2374,6 +2375,7 @@
+ static bool rmtActive() { return rmt::active(); }
+ static bool rmtStayOn() { return rmt::stayOn(); }
+ static void rmtButton() { rmt::stationButton(); }
++static bool rmtLocalBtn(int kind) { return c3ui::stationBtn(kind); }
+ static void rmtSerial(const char* s) { rmt::serialLine(s); }
+ static void rmtSetup() { rmt::setup(); c3ui::begin(); rpl::setup(bigAlloc); }
+ static void rmtLoop(uint32_t now) {
+@@ -2395,6 +2397,7 @@
+ static bool rmtActive() { return false; }
+ static bool rmtStayOn() { return false; }
+ static void rmtButton() {}
++static bool rmtLocalBtn(int) { return false; }
+ static void rmtSerial(const char*) {}
+ static void rmtSetup() {}
+ static void rmtLoop(uint32_t) {}
+--- build-3.32/new/PanoTrio/pano_c3ui.h	2026-12-14 12:59:28.417497300 +0900
++++ build-3.33/new/PanoTrio/pano_c3ui.h	2026-12-15 22:33:18.410527600 +0900
+@@ -96,7 +96,9 @@
+ static float mVal = 0, mMin = 0, mMax = 0, mStep = 0; static uint8_t mDec = 1; static char mUnit[12];
+ static char mOk[16];
+ static char toastTxt[64] = ""; static uint32_t toastAt = 0;
+-static void toast(const char* t) { strncpy(toastTxt, t, sizeof(toastTxt) - 1); toastTxt[sizeof(toastTxt) - 1] = 0; toastAt = millis(); }
++static bool toastBig = false;                              // 3.33: Port B button notice, big in the middle
++static void toast(const char* t) { strncpy(toastTxt, t, sizeof(toastTxt) - 1); toastTxt[sizeof(toastTxt) - 1] = 0; toastAt = millis(); toastBig = false; }
++static void toastB(const char* t) { toast(t); toastBig = true; }
+ 
+ // touch ids
+ enum : uint8_t { H_NONE, H_BACK, H_TILE, H_MODE, H_RANGE, H_MAX, H_BSTART, H_BPRE, H_BEDIT, H_BDIR, H_ROW, H_ESAVE, H_EADD, H_EDEL,
+@@ -379,6 +381,8 @@
+     const int x = 8 + k * 104; card(x, y2, 96, h2);
+     text(k == 0 ? "전압" : k == 1 ? "전류" : "점수", x + 9, y2 + 6, fL, MUTE);
+     uint16_t col = psu ? INK : DIS;
++    if (k < 2 && psu && !rmt::running) hit(x, y2, 96, h2, k == 0 ? H_PV : H_PI);   // 3.33: tap = +/- set voltage / current limit
++    if (k < 2 && psu) { char u[16]; snprintf(u, sizeof(u), k == 0 ? "설정 %.2f" : "제한 %.1f", k == 0 ? s.vset : s.iset); text(u, x + 88, y2 + 6, fL, MUTE, top_right); }
+     if (k == 0) { if (psu) snprintf(t, sizeof(t), "%.2f", s.v); else strcpy(t, "-.--"); text("V", x + 88, y2 + h2 - 6, fL, MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, col, bottom_right); }
+     else if (k == 1) { if (psu) snprintf(t, sizeof(t), "%.3f", s.i); else strcpy(t, "-.---"); text("A", x + 88, y2 + h2 - 6, fL, MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, col, bottom_right); }
+     else if (g <= 2) { text(g == 0 ? "좋음" : g == 1 ? "보통" : "점검", x + 88, y2 + 6, fL, g == 0 ? GOOD : g == 1 ? WARN : BAD, top_right); snprintf(t, sizeof(t), "%u", sc); text(t, x + 88, y2 + h2 - 5, fN18, INK, bottom_right); }
+@@ -662,6 +666,10 @@
+ }
+ static void drawToast() {
+   if (!toastTxt[0] || millis() - toastAt > 2600) return;
++  if (toastBig && millis() - toastAt < 1800) {
++    const int w = tw(toastTxt, fT) + 40, x = (W - w) / 2;
++    C.fillRoundRect(x, 92, w, 56, 14, INK); text(toastTxt, W / 2, 120, fT, BG, middle_center); return;
++  }
+   const int w = tw(toastTxt, fM) + 28, x = (W - w) / 2;
+   C.fillRoundRect(x, 4, w, 26, 13, INK); text(toastTxt, W / 2, 17, fM, BG, middle_center);
+ }
+@@ -702,6 +710,27 @@
+ static int findHit(int x, int y) { for (int i = nHits - 1; i >= 0; --i) { const Hit& h = hits[i]; if (x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h) return i; } return -1; }
+ static void stepBy(int dir) { mVal += dir * mStep; if (mVal < mMin) mVal = mMin; if (mVal > mMax) mVal = mMax; mVal = roundf(mVal / mStep) * mStep; }
+ static void go(Scr s) { scr = s; scroll = 0; mod = M_NONE; if (s == PSU || s == BREAK) rmt::wantHost = true; }
++// 3.33: Port B buttons without the phone. kind 1 = power (G8 white), 2 = forward/reverse (G9 yellow).
++// With the DPS-150 on USB-C the CoreS3 switches it itself; without a supply the phone app still gets the press
++// (old way) when it is connected, otherwise forward/reverse just turns the relay. true = handled here.
++static bool stationBtn(int kind) {
++  if (!gActivated || !gUnlocked) return false;
++  const bool psu = rmt::dps::ready();
++  if (!psu && bleConn) return false;
++  if (scr != MEAS && scr != PSU) go(MEAS); else mod = M_NONE;
++  if (dirTo != -1) { toastB("방향 바꾸는 중"); return true; }
++  if (kind == 1) {
++    if (!psu) { toastB(rmt::dps::pcSeen ? "PC 선을 빼 주세요" : "전원공급기 없음"); return true; }
++    const auto s = rmt::dps::get();
++    if (s.on) { rmt::dps::offSure(0, 0); toastB("전원 꺼짐"); }
++    else { rmt::dps::out(true); toastB("전원 켜짐"); }
++    return true;
++  }
++  const int d = gDir ? 0 : 1;
++  psuDir(d);
++  toastB(d ? "역방향으로 바꿨어요" : "정방향으로 바꿨어요");
++  return true;
++}
+ static void back() {
+   if (mod != M_NONE) { mod = M_NONE; return; }
+   if (scr == EDIT) { if (edDirty) toast("저장하지 않은 변경은 버렸어요"); edFrom(edSlot < rmt::nPre ? rmt::presets[edSlot] : ""); edDirty = false; go(BREAK); return; }
+--- build-3.32/new/tools/port_cores3.js	2026-12-14 12:59:29.833159700 +0900
++++ build-3.33/new/tools/port_cores3.js	2026-12-15 22:32:14.565313000 +0900
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.32";', 'static const char* const APP_VER  = "3.32";   // 3.32 CoreS3: commutator ripple board on G10 (pano_ripple.h); 3.31: motor run time (error #82)')
++rep('static const char* const APP_VER  = "3.33";', 'static const char* const APP_VER  = "3.33";   // 3.33 CoreS3: Port B buttons work without the phone (DPS over USB); 3.32: commutator ripple board on G10')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
