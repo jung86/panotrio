@@ -1,9 +1,9 @@
 {
- "ver": "3.28",
- "size": 2059952,
- "sha256": "04433550e4c6b13fd236d86c4690f147b81576e106760b016446c0cf809f9b69",
- "sig": "B5HLGsWrJI7QCwOvwU36Ih7gsPcHPIsfNBvnL0VOMqnJkPEhp9-vWHvtaGR_mLL7z2h-GWaaL3j6zRx2FVtCAQ",
+ "ver": "3.33",
+ "size": 2095488,
+ "sha256": "955e9a96fb62718013f839eb467f07cdcce629c0b14294ecabeda3a3481fb97e",
+ "sig": "OAT7hz4dGRq2lnEByBtT0CuEHRUk4lAEknrqSmSaEEey1A-M5NRUIxd_v6gEIoYQIG-kIlbiFiTfrfnzGEbH1A",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.28.app.bin",
- "note": "CoreS3: 폰에서 들어간 화면(파노측정·길들이기·청소·설정)으로 코어 화면도 바뀜 · 측정 화면에 전압·전류, 전원·방향·모드 버튼"
+ "bin": "fw/PanoCheck-C3-3.33.app.bin",
+ "note": "CoreS3: 폰 없이 버튼으로 전원·정역 (전원공급기 USB 연결 때) · 측정 화면 전압·전류 카드 눌러 +/− 조정"
 }
