@@ -1,9 +1,9 @@
 {
- "ver": "3.33",
- "size": 2095488,
- "sha256": "955e9a96fb62718013f839eb467f07cdcce629c0b14294ecabeda3a3481fb97e",
- "sig": "OAT7hz4dGRq2lnEByBtT0CuEHRUk4lAEknrqSmSaEEey1A-M5NRUIxd_v6gEIoYQIG-kIlbiFiTfrfnzGEbH1A",
+ "ver": "3.34",
+ "size": 2095696,
+ "sha256": "1c0cfe498afc5b87fca0096b679200f5a912b8d2e50f37b143bd3b56090cc61f",
+ "sig": "mpoVjM1X9bpI-5UxjxcbWfwbFkWa2F-W-EbxLkLxkwUBCONTvMku0pqmXMs6MuBr_za_SW7cfhcDyosLPtk4og",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.33.app.bin",
- "note": "CoreS3: 폰 없이 버튼으로 전원·정역 (전원공급기 USB 연결 때) · 측정 화면 전압·전류 카드 눌러 +/− 조정"
+ "bin": "fw/PanoCheck-C3-3.34.app.bin",
+ "note": "CoreS3: 정역 버튼 두 색 LED (정방향 초록, 역방향 빨강)"
 }

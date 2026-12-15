@@ -1,0 +1,49 @@
+--- build-3.33/new/PanoTrio/PanoTrio.ino	2026-12-15 22:32:30.624624900 +0900
++++ build-3.34/new/PanoTrio/PanoTrio.ino	2026-12-16 00:21:02.938576500 +0900
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.33";
++static const char* const APP_VER  = "3.34";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -2378,11 +2378,26 @@
+ static bool rmtLocalBtn(int kind) { return c3ui::stationBtn(kind); }
+ static void rmtSerial(const char* s) { rmt::serialLine(s); }
+ static void rmtSetup() { rmt::setup(); c3ui::begin(); rpl::setup(bigAlloc); }
++// 3.34: two-colour LED in the forward/reverse button ("RG +": common + to 3V3, each colour's - wire to a pin, LOW = lit).
++// G18 (Port C white) green = forward, G5 (M5-Bus 8) red = reverse. Blinks while the direction is being changed.
++// Pins are only driven HIGH (off) or LOW (on) at 3.3 V: the LED's + must be on 3V3, never 5V (5V leaks into the pins).
++static const int LED_G_PIN = 18, LED_R_PIN = 5;
++static void dirLedStep(uint32_t now) {
++  static bool init = false; static uint32_t at = 0; static int8_t lastG = -1, lastR = -1;
++  if (!init) { init = true; digitalWrite(LED_G_PIN, HIGH); digitalWrite(LED_R_PIN, HIGH); pinMode(LED_G_PIN, OUTPUT); pinMode(LED_R_PIN, OUTPUT); }
++  if (now - at < 50) return; at = now;
++  const bool changing = c3ui::dirTo != -1 || rmt::reqDir >= 0;
++  const bool lit = !changing || ((now / 150) & 1);
++  const int8_t g = (lit && gDir == 0) ? 1 : 0, r = (lit && gDir == 1) ? 1 : 0;
++  if (g != lastG) { lastG = g; digitalWrite(LED_G_PIN, g ? LOW : HIGH); }
++  if (r != lastR) { lastR = r; digitalWrite(LED_R_PIN, r ? LOW : HIGH); }
++}
+ static void rmtLoop(uint32_t now) {
+   rmt::loop(now);
+   rpl::hintHz = c3ui::liveNow();                         // 3.32: pano on the screen helps the ripple pick the turn
+   static bool rplWas = false;                            // INFO gets / loses RPL=1 when the board comes / goes
+   if (rpl::present() != rplWas) { rplWas = rpl::present(); bleUpdateInfo(true); }
++  dirLedStep(now);
+ }
+ static void rplSerial(const char* s) { rpl::serialLine(s); }
+ #else
+--- build-3.33/new/tools/port_cores3.js	2026-12-15 22:32:14.565313000 +0900
++++ build-3.34/new/tools/port_cores3.js	2026-12-16 00:20:50.576633200 +0900
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.33";', 'static const char* const APP_VER  = "3.33";   // 3.33 CoreS3: Port B buttons work without the phone (DPS over USB); 3.32: commutator ripple board on G10')
++rep('static const char* const APP_VER  = "3.34";', 'static const char* const APP_VER  = "3.34";   // 3.34 CoreS3: two-colour direction LED (G18 green fwd, G5 red rev, common + on 3V3); 3.33: Port B buttons without the phone')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
