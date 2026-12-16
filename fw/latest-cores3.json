@@ -1,9 +1,9 @@
 {
- "ver": "3.37",
- "size": 2096432,
- "sha256": "aeaa11fdc933bec03d875c050e193393d3b6e438ae608248e8d99a9ae5826ee4",
- "sig": "jg9LlQg7yGVgH9_li6m2mmDMBRFseLftwrOLbmsLaFinsfImV8RuLM-LjH9x420pyrTwna3ZvghT6lZaj4rZBQ",
+ "ver": "3.38",
+ "size": 2099872,
+ "sha256": "89cc4b3fa3cf1fcef864c90b8c29340398fcefda5aa4c5e861e81613091befc1",
+ "sig": "mMSDIb4sanYBRXlwkImxODhBQl0_xeVOHSfAcH6cE4fe7rTWweLbTMSRmYUzy98yGWnBi2RmLVClCaqDs8twHQ",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.37.app.bin",
- "note": "CoreS3: 전원공급기 USB 멈춤 → 다시 열기 재시도, 안 되면 USB 포트 껐다 켜기 (오류 #102)"
+ "bin": "fw/PanoCheck-C3-3.38.app.bin",
+ "note": "CoreS3: 코뮤 화면에 리플·톱니 높이 차이·튐 횟수 실측값 표시"
 }
