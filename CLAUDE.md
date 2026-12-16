@@ -24,6 +24,7 @@
 
 ## 3. 현재 버전 (2026-11-25 기준)
 
+- 앱: **2026-12-16b** (16b: 오류 #102 「전원공급기 다시 연결 3번 실패 (ble)」(CoreS3 3.36). dpsRecover가 CoreS3를 기다리는 조건을 시도마다의 링크로 봐서 1번째 실패 뒤 링크가 없으니 2·3번째는 1초 만에 끝났음 → 멈춘 링크(l0) 종류로 판단, 시도마다 최대 15초 dpsBleOk 기다림, CoreS3에 전원공급기 없으면(RMD=0) USB 쪽 시도 안 함, 포기 문구는 「CoreS3가 다시 찾으면 저절로 다시 연결」(INFO RMD=1이 오면 원래 자동 연결).)
 - 앱: **2026-12-16a** (16a: 오류 #100 아이폰 Bluefy 「스틱 연결 실패: undefined: undefined」(#home, 스틱 없음, 13분 간격 2번). Bluefy가 requestDevice를 Error가 아닌 값(undefined 등)으로 거절함. btErr(e)가 문자열·객체·빈 값을 Error{name,message,empty,raw}로 바꿈(connect·myStick 둘 다), 메시지에 cancel이 있거나 아이폰에서 빈 값이면 목록 닫힘으로 보고 btFindHelp(5초 넘게 봤으면), 그 밖의 실패 보고에는 [raw]를 붙임.)
 - 앱: **2026-12-12a** (12-12a: 오류 #92 「안드로이드 USB 전원공급기 연결 실패: transferOut A transfer error」, 다시 연결할 때마다 「연결이 끊겼습니다」. 12-11b 회귀 아님(바뀐 곳은 모두 ble 전용). 장치는 열리는데 USB 읽기·쓰기가 모두 실패 = DPS USB 데이터 경로가 멈춘 상태. dpsOpenUsb: claim 뒤 in/out clearHalt, 읽기 오류는 clearHalt하며 3번까지 다시, link.reset(dev.reset()+close). dpsConnect: dpsAfterOpen이 usb NetworkError/transfer error면 USB 초기화 → getDevices로 다시 찾기(최대 5초) → 한 번 더 연결. 연결 중엔 dpsLost가 「끊겼습니다」 알림 안 띄움. 가상 WebUSB(초기화 전엔 전송 오류)로 시험.)
 - 앱: **2026-12-11b** (12-11b: 오류 #89 「전원공급기 멈춤 감지 (ble, 마지막 값 6초 전)」. CoreS3 경유는 CoreS3가 6초 응답 없으면 스스로 DPS를 다시 열고(3.27) 그동안 RMD=0이라, 폰이 6초에 dpsRecover하면 dpsBleOk가 거짓이라 다시 연결이 USB 쪽으로 가서 실패했음. ble는 멈춤 판단 15초, dpsRecover가 ble면 dpsBleOk를 최대 10초 기다린 뒤 연결, 최근 1.2초 안에 값이 왔으면 폰 폴 생략(CoreS3가 1초마다 폴해서 넘겨 줌), 조용한 CoreS3 연결 실패도 diag에 남김.)
@@ -190,4 +191,5 @@
 - 앱 2026-12-04n: 블루투스가 약해져 GATT 호출이 멈추면 gattQ 전체가 영원히 막혀 CoreS3 경유 전원공급기가 다시 안 붙던 문제. gatt()에 시도마다 8초 제한, 끊길 때 gattQ 비우고 CoreS3 경유 dpsConnect(dpsBleTry) 풀기.
 - 펌웨어 3.28 (CoreS3만, 3.27 위): 측정 화면 아래를 폰 홈처럼 — 전압·전류·점수 칸 + 전원(출력)/방향/모드 버튼 (최근 60초 그래프 뺌). 폰이 전원공급기에 쓰는 출력·전압·전류 설정(0xB1)을 rmt::dpsIn에서 바로 st에 반영(1초 폴링이 확인). 소스 build-3.28-c3 (build-3.26/PanoTrio + 3.27 port). tools/fw-3.28-c3-dock.diff. USB 설치(manifest-cores3)도 3.28로.
 - 3.28 추가: 폰 앱(2026-12-04o)이 화면을 바꿀 때 BLE cmd "U"+코드(0 홈,1 측정,2 길들이기,3 청소→전원공급기 화면,4 설정)를 보내고 CoreS3가 c3ui::follow로 같은 화면으로 감(편집 중 저장 안 한 프로그램이 있으면 안 감). 스틱/옛 펌웨어는 U를 무시.
+- 펌웨어 3.37 (CoreS3만, 3.36 위, 오류 #102): pano_remote.h dps::task. 3.27의 멈춤 다시 열기(openDev 같은 주소)가 실패하면 다시 안 해서 선을 뽑을 때까지 「연결 안 됨」이었음 → 1초 간격 2번 더, 그래도 안 되면 portReset(closeDev 후 usb_host_lib_set_root_port_power(false→true), 장치 다시 인식·버스 리셋, 8초 기다림). 다시 열었는데 응답이 한 번도 없이 또 멈추면 바로 portReset. 그동안 reopening 유지. 소스 PC build-3.37-c3(기준 build-3.37\new), tools/fw-3.37-c3-dps-reset.diff. 실기 미시험(멈춤 재현 필요).
 - 펌웨어 3.29 (Plus2만): 화면 자동 회전. 짧은 변(MPU6886 칩 X축) 쪽 중력이 0.6 g 넘고 긴 변보다 크면 1.5초 뒤 rotation 1/3, 평평하거나 세로로 세우면 그대로. B 길게: 자동→고정(뒤집기)→고정(다시 뒤집기)→자동, prefs arot(기본 1). 시리얼 GRAV. 축 ROT_AXIS 0·ROT_SIGN -1은 실물 확인 전(틀리면 SIGN만 바꿈). 소스 build-3.29-p2(build-3.26 + 패치), tools/fw-3.29-p2-rotate.diff. S3·CoreS3는 그대로.
