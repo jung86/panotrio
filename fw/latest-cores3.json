@@ -1,9 +1,9 @@
 {
- "ver": "3.36",
- "size": 2095632,
- "sha256": "0e6c86a80a891338db5ea8148cc3c0359c1490b104a5685af64b6513b0496f13",
- "sig": "WQYwbHcS_AsMqMo-q9pZKL3SJgEHY2wz87EWWdNTb9Hm_aQoWuNRjAf7HApeLojBXJAZM8y9m2Wwjo3H8cyQcg",
+ "ver": "3.37",
+ "size": 2096432,
+ "sha256": "aeaa11fdc933bec03d875c050e193393d3b6e438ae608248e8d99a9ae5826ee4",
+ "sig": "jg9LlQg7yGVgH9_li6m2mmDMBRFseLftwrOLbmsLaFinsfImV8RuLM-LjH9x420pyrTwna3ZvghT6lZaj4rZBQ",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.36.app.bin",
- "note": "CoreS3: 코뮤 측정 션트 16.67 mΩ (모듈 R100 + R020 병렬)"
+ "bin": "fw/PanoCheck-C3-3.37.app.bin",
+ "note": "CoreS3: 전원공급기 USB 멈춤 → 다시 열기 재시도, 안 되면 USB 포트 껐다 켜기 (오류 #102)"
 }
