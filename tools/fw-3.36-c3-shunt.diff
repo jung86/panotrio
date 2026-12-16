@@ -1,0 +1,82 @@
+diff -ru build-3.35/new/PanoTrio/PanoTrio.ino build-3.36/new/PanoTrio/PanoTrio.ino
+--- build-3.35/new/PanoTrio/PanoTrio.ino	2026-12-16 00:49:53.064471500 +0900
++++ build-3.36/new/PanoTrio/PanoTrio.ino	2026-12-16 22:14:51.807534300 +0900
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.35";
++static const char* const APP_VER  = "3.36";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -2382,7 +2382,7 @@
+ // 3.35: everything on the Grove ports (no back cover). Port C yellow G17 = 3.3 V out (HIGH): LED common + of the
+ // forward/reverse button and VCC of the ripple board (INA240, ~2.5 mA). Port C white G18 = the LED's green wire (LOW = lit).
+ // Green only: forward = on, reverse = slow blink, changing direction = fast blink. 3.3 V from a pin means the amplifier
+-// output can never go above 3.3 V (safe for the ADC pin G1); above ~3 A the screen says the current is too high.
++// output can never go above 3.3 V (safe for the ADC pin G1); above ~3.5 A (3.36: 833 mV/A) the screen says the current is too high.
+ static const int PWR33_PIN = 17, LED_G_PIN = 18;
+ static void pwr33On() { digitalWrite(PWR33_PIN, HIGH); pinMode(PWR33_PIN, OUTPUT); gpio_set_drive_capability((gpio_num_t)PWR33_PIN, GPIO_DRIVE_CAP_3); }
+ static void dirLedStep(uint32_t now) {
+diff -ru build-3.35/new/PanoTrio/pano_c3ui.h build-3.36/new/PanoTrio/pano_c3ui.h
+--- build-3.35/new/PanoTrio/pano_c3ui.h	2026-12-16 00:52:47.489759400 +0900
++++ build-3.36/new/PanoTrio/pano_c3ui.h	2026-12-16 22:14:51.773502600 +0900
+@@ -562,7 +562,7 @@
+     const char* m = "재는 중이에요";
+     if (r.st == rpl::ST_STOP) m = "모터를 돌리면 재요";
+     else if (r.st == rpl::ST_WEAK) m = "리플이 약하거나 속도가 바뀌는 중";
+-    else if (r.st == rpl::ST_CLIP) m = "전류가 너무 커요 (3 A 넘음)";
++    else if (r.st == rpl::ST_CLIP) m = "전류가 너무 커요 (3.5 A 넘음)";
+     text("--", 20, 60, fN40, DIS, middle_left);
+     text(m, 92, 50, fM, MUTE, middle_left);
+     if (r.at) { snprintf(t, sizeof(t), "전류 %.2f A", r.iA); text(t, 92, 72, fL, MUTE, middle_left); }
+diff -ru build-3.35/new/PanoTrio/pano_ripple.h build-3.36/new/PanoTrio/pano_ripple.h
+--- build-3.35/new/PanoTrio/pano_ripple.h	2026-12-16 00:52:47.420696300 +0900
++++ build-3.36/new/PanoTrio/pano_ripple.h	2026-12-16 22:14:51.706442000 +0900
+@@ -1,5 +1,5 @@
+ // pano_ripple.h - commutator current ripple (3.32, CoreS3 only)
+-// Board: 20 mOhm shunt on the DPS + line (before the relay) -> INA240A2 (x50 = 1 V per A) -> 1 kOhm + 10 nF -> G1 (Port A white, ADC1 ch 0).
++// Board: 16.67 mOhm shunt on the DPS + line (before the relay; 3.36: module R100 0.1 || external R020 0.02) -> INA240A2 (x50 = 0.833 V per A) -> 1 kOhm + 10 nF -> G1 (Port A white, ADC1 ch 0).
+ // 3.35: was G10 on the M-Bus; now Grove only. INA240 VCC from Port C yellow G17 (3.3 V out), GND from Port A black.
+ // A 3-pole motor draws 6 current "teeth" per turn (one per commutation). Each capture (50 kHz, ~0.2 s) is folded on the
+ // turn period into one average turn (60 bins); its 6 teeth are compared, and what does not repeat turn after turn
+@@ -31,7 +31,7 @@
+ };
+ 
+ // ---------------------------------------------------------------------------------------------- analysis (no hardware)
+-// mv: n samples (mV at G1), offMv: amplifier output at 0 A, mvPerA: 1000 for 20 mOhm x 50, hintHz: pano from the
++// mv: n samples (mV at G1), offMv: amplifier output at 0 A, mvPerA: 833.3 for 16.67 mOhm x 50 (1000 for 20 mOhm), hintHz: pano from the
+ // vibration / sound measurement (0 = none), scratch: 3 * n floats.
+ // floats only in the loops: the ESP32-S3 has no double-precision unit
+ static float acorr(const float* x, int n, int L) {
+@@ -106,7 +106,7 @@
+   // current in mA, clipping
+   int clip = 0; float sum = 0, part = 0;
+   const float k = 1000.0f / mvPerA;
+-  for (int i = 0; i < n; ++i) { if (mv[i] >= 2950) clip++; /* 3.35: VCC from a pin (~3.1-3.3 V) */ x[i] = ((float)mv[i] - offMv) * k; part += x[i]; if ((i & 255) == 255) { sum += part; part = 0; } }
++  for (int i = 0; i < n; ++i) { if (mv[i] >= 2950) clip++; /* 3.35: VCC from a pin (~3.1-3.3 V); 3.36: ~3.5 A at 833 mV/A */ x[i] = ((float)mv[i] - offMv) * k; part += x[i]; if ((i & 255) == 255) { sum += part; part = 0; } }
+   const float mean = (sum + part) / n;
+   r.iA = mean / 1000.0f;
+   if (clip > n / 50) { r.st = ST_CLIP; return true; }
+@@ -242,7 +242,7 @@
+ static const adc_channel_t CH = ADC_CHANNEL_0;
+ static const float FS = 50000.0f;                        // samples per second
+ static const int N = 10240;                              // one capture, ~0.2 s
+-static const float MV_PER_A = 1000.0f;                   // 20 mOhm x 50 (INA240A2)
++static const float MV_PER_A = 833.3f;                    // 3.36: 16.67 mOhm (module R100 0.1 || external R020 0.02) x 50 (INA240A2 assumed)
+ static adc_continuous_handle_t hAdc = nullptr;
+ static adc_cali_handle_t hCal = nullptr;
+ static int16_t* lut = nullptr;                           // raw -> mV
+diff -ru build-3.35/new/tools/port_cores3.js build-3.36/new/tools/port_cores3.js
+--- build-3.35/new/tools/port_cores3.js	2026-12-16 00:49:41.572880600 +0900
++++ build-3.36/new/tools/port_cores3.js	2026-12-16 22:14:51.841565000 +0900
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.35";', 'static const char* const APP_VER  = "3.35";   // 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.36";', 'static const char* const APP_VER  = "3.36";   // 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1

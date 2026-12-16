@@ -1,9 +1,9 @@
 {
- "ver": "3.35",
- "size": 2095616,
- "sha256": "b75e67bfe849451452f836b4654ebfd603ef8a063a0db1c764c03ccb17413183",
- "sig": "mdfSUcnalsu7QALzk-IhUkykqpUd5vXB0gWcPYmNw4WPyronU4aPCL00UpsOdNKLBbF6StXfiftXpyQg8ZZZUw",
+ "ver": "3.36",
+ "size": 2095632,
+ "sha256": "0e6c86a80a891338db5ea8148cc3c0359c1490b104a5685af64b6513b0496f13",
+ "sig": "WQYwbHcS_AsMqMo-q9pZKL3SJgEHY2wz87EWWdNTb9Hm_aQoWuNRjAf7HApeLojBXJAZM8y9m2Wwjo3H8cyQcg",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.35.app.bin",
- "note": "CoreS3: 뒤판 안 열고 연결 (코뮤 측정 Port A G1, 정역 버튼 초록 LED Port C)"
+ "bin": "fw/PanoCheck-C3-3.36.app.bin",
+ "note": "CoreS3: 코뮤 측정 션트 16.67 mΩ (모듈 R100 + R020 병렬)"
 }
