@@ -1,5 +1,5 @@
 diff --git a/PanoTrio/PanoTrio.ino b/PanoTrio/PanoTrio.ino
-index 7a288a9..2b6beb8 100644
+index 7a288a9..f54cbfe 100644
 --- a/PanoTrio/PanoTrio.ino
 +++ b/PanoTrio/PanoTrio.ino
 @@ -46,7 +46,7 @@ class BLECharacteristic;   // forward decl for the auto-generated prototype of l
@@ -22,20 +22,6 @@ index 7a288a9..2b6beb8 100644
    const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
                          gBright, VIB_MIN_MG, (unsigned long)(gWaitMs / 100), gHotHz, gDimS, gOffMin, (int)gSave, (int)gSbOff, gBatt, (int)usb, (int)(gLockKey != 0), (int)gUnlocked, gRvkLv, (int)gDir, (int)gRelayHigh, (int)gClk, (int)gClk12, (int)gClkBat, gClkBr, gMicAmp * 10.0f, (int)ina::present(),
                          gBname[0] ? ";BNM=" : "", gBname, btn, win, hw, rm);
-@@ -2399,6 +2399,13 @@ static void rmtLoop(uint32_t now) {
-   rpl::hintHz = c3ui::liveNow();                         // 3.32: pano on the screen helps the ripple pick the turn
-   static bool rplWas = false;                            // INFO gets / loses RPL=1 when the board comes / goes
-   if (rpl::present() != rplWas) { rplWas = rpl::present(); bleUpdateInfo(true); }
-+  {                                                      // 3.38: new ripple numbers (CMR) to the app, at most every 2.5 s; once more when they go stale
-+    static uint16_t seqWas = 0; static uint32_t sentAt = 0; static bool had = false; static uint8_t stWas = 0;
-+    const bool has = rpl::present() && rpl::freshNow(6000); const uint8_t st = has ? rpl::lastSt() : 0;
-+    if (appConn() && rplWas && (has != had || (st != stWas && now - sentAt >= 1000) || (st == rpl::ST_OK && rpl::lastSeq() != seqWas && now - sentAt >= 2500))) {
-+      seqWas = rpl::lastSeq(); sentAt = now; had = has; stWas = st; bleUpdateInfo(true);
-+    } else if (!appConn()) { had = false; stWas = 0; }
-+  }
-   dirLedStep(now);
- }
- static void rplSerial(const char* s) { rpl::serialLine(s); }
 diff --git a/PanoTrio/pano_c3ui.h b/PanoTrio/pano_c3ui.h
 index 2fffca1..ecb0967 100644
 --- a/PanoTrio/pano_c3ui.h
