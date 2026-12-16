@@ -1,0 +1,70 @@
+diff --git a/build-3.36-c3/PanoTrio/pano_remote.h b/build-3.37-c3/PanoTrio/pano_remote.h
+index e96f5e6..59fabde 100644
+--- a/build-3.36-c3/PanoTrio/pano_remote.h
++++ b/build-3.37-c3/PanoTrio/pano_remote.h
+@@ -103,6 +103,11 @@ static QueueHandle_t q = nullptr;                        // frames to write (32
+ static uint8_t rx[512]; static size_t rxN = 0;
+ static uint32_t openedAt = 0, lastData = 0;
+ static uint8_t curAddr = 0; static std::atomic<bool> reopening{ false };   // 3.27: stalled link -> reopen (not shown as unplugged)
++// 3.37 (오류 #102): a reopen that failed was never tried again (the supply stayed "disconnected" until the cable was pulled),
++// and a reopen that opened but got no answer only reopened the same handle again. Now a failed reopen is retried, and
++// after that (or a second stall with no answer since the last reopen) the root port is powered off and on: the host
++// forgets the device and enumerates it again with a bus reset, like pulling the cable.
++static uint8_t retryAddr = 0, retryN = 0; static uint32_t retryAt = 0, cycAt = 0;
+ // 3.30: "output off" must reach the supply. A run that ends while the link is stuck or unplugged sends OFF into
+ // nothing; offPending keeps asking (after every reopen / replug) until a full status read says the output is off.
+ static std::atomic<bool> offPending{ false }; static volatile uint32_t offReqAt = 0, allAt = 0;
+@@ -243,6 +248,15 @@ static bool openDev(uint8_t addr) {
+   if (Serial) Serial.printf("DPS open %04x:%04x if%u in%02x out%02x\n", vid, pid, ifData, epIn, epOut);
+   return true;
+ }
++static void portReset() {                                 // 3.37: soft unplug / replug of the USB-C port
++  if (Serial) Serial.printf("DPS port reset\n");
++  reopening = true; retryAddr = 0; closeDev();
++  usb_host_lib_set_root_port_power(false);
++  for (int k = 0; k < 40; ++k) usb_host_client_handle_events(client, pdMS_TO_TICKS(10));
++  gone = false; newAddr = -1;                             // the old device's events are stale now
++  usb_host_lib_set_root_port_power(true);
++  cycAt = millis() | 1;
++}
+ static void hello() {                                     // like the app's dpsConnect
+   uint8_t one = 1, five = 5;
+   send(0xC1, 0, &one, 1);                                 // start session
+@@ -259,18 +273,31 @@ static void task(void*) {
+   uint32_t lastPoll = 0, lastHello = 0, lastReopen = 0;
+   for (;;) {
+     usb_host_client_handle_events(client, pdMS_TO_TICKS(10));
+-    if (gone.exchange(false)) closeDev();
++    if (gone.exchange(false)) { closeDev(); if (retryAddr) { retryAddr = 0; cycAt = millis() | 1; } }   // 3.37: it left by itself: wait for it to come back
+     const int a = newAddr.exchange(-1);
+-    if (a >= 0 && !isOpen) { if (openDev((uint8_t)a)) { lastHello = 0; } }
+-    if (!isOpen) { uint8_t f[32]; while (q && xQueueReceive(q, f, 0) == pdTRUE) {} continue; }
++    if (a >= 0 && !isOpen) { if (openDev((uint8_t)a)) { lastHello = 0; retryAddr = 0; cycAt = 0; reopening = false; if (Serial) Serial.printf("DPS back\n"); } }
++    if (!isOpen) {
++      const uint32_t n2 = millis();
++      if (retryAddr && (int32_t)(n2 - retryAt) >= 0) {   // 3.37: the reopen failed: try the same device again, then reset the port
++        if (openDev(retryAddr)) { retryAddr = 0; reopening = false; lastHello = 0; if (Serial) Serial.printf("DPS reopen ok (retry %u)\n", (unsigned)retryN); }
++        else if (++retryN >= 3) portReset();
++        else retryAt = n2 + 1000;
++      }
++      if (cycAt && n2 - cycAt > 8000) { cycAt = 0; reopening = false; if (Serial) Serial.printf("DPS port reset: no device\n"); }
++      uint8_t f[32]; while (q && xQueueReceive(q, f, 0) == pdTRUE) {}
++      continue;
++    }
+     const uint32_t now = millis();
+     // 3.27: no answer for 6 s although the supply is still plugged in (a write that never finished blocks every later one,
+     // or the read stopped after a USB error from motor noise): close and open it again, like pulling the cable
+     if (now - openedAt > 6000 && now - lastData > 6000 && now - lastReopen > 8000) {
++      const bool again = lastReopen && !get().t;          // 3.37: not one answer since the last reopen: reopening alone does not help
+       lastReopen = now; const uint8_t ad = curAddr;
+-      if (Serial) Serial.printf("DPS stalled %lus: reopen\n", (unsigned long)((now - lastData) / 1000));
+-      reopening = true; closeDev(); vTaskDelay(pdMS_TO_TICKS(150)); const bool ok = openDev(ad); reopening = false;
+-      if (ok) lastHello = 0; else if (Serial) Serial.printf("DPS reopen failed\n");
++      if (Serial) Serial.printf("DPS stalled %lus: %s\n", (unsigned long)((now - lastData) / 1000), again ? "port reset" : "reopen");
++      if (again) { lastReopen = 0; portReset(); continue; }
++      reopening = true; closeDev(); vTaskDelay(pdMS_TO_TICKS(150)); const bool ok = openDev(ad);
++      if (ok) { reopening = false; lastHello = 0; }
++      else { retryAddr = ad; retryN = 0; retryAt = millis() + 1000; if (Serial) Serial.printf("DPS reopen failed: retry\n"); }   // reopening stays on
+       continue;
+     }
+     if (lastHello == 0 || (now - lastData > 3000 && now - lastHello > 3000)) { lastHello = now ? now : 1; hello(); }
