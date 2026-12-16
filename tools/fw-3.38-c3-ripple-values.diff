@@ -1,0 +1,168 @@
+diff --git a/PanoTrio/PanoTrio.ino b/PanoTrio/PanoTrio.ino
+index 7a288a9..2b6beb8 100644
+--- a/PanoTrio/PanoTrio.ino
++++ b/PanoTrio/PanoTrio.ino
+@@ -46,7 +46,7 @@ class BLECharacteristic;   // forward decl for the auto-generated prototype of l
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.36";
++static const char* const APP_VER  = "3.38";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -1730,8 +1730,8 @@ static void bleUpdateInfo(bool notify) {
+   if (PANO_BTN) snprintf(btn, sizeof(btn), ";SBTN=1;BTN=%u.%u", (unsigned)gBtnSeq, (unsigned)gBtnKind);
+   char win[32];                                          // WIN=1: 'W' supported; WL=lo-hi while a window is set; WX=1 after it cleared itself
+   snprintf(win, sizeof(win), ";WIN=1%s%s%s", winOn() ? ";WL=" : "", winOn() ? rangeName() : "", gWinAuto ? ";WX=1" : "");
+-  char rm[192] = ""; rmtInfo(rm, sizeof(rm));          // 3.32: + ";RPL=1;CMS=nn" with the ripple board
+-  char s[560];
++  char rm[320] = ""; rmtInfo(rm, sizeof(rm));          // 3.32: + ";RPL=1;CMS=nn" with the ripple board; 3.38: + ";CMR=…;CMT=…" measured values
++  char s[700];
+   const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
+                         gBright, VIB_MIN_MG, (unsigned long)(gWaitMs / 100), gHotHz, gDimS, gOffMin, (int)gSave, (int)gSbOff, gBatt, (int)usb, (int)(gLockKey != 0), (int)gUnlocked, gRvkLv, (int)gDir, (int)gRelayHigh, (int)gClk, (int)gClk12, (int)gClkBat, gClkBr, gMicAmp * 10.0f, (int)ina::present(),
+                         gBname[0] ? ";BNM=" : "", gBname, btn, win, hw, rm);
+@@ -2399,6 +2399,13 @@ static void rmtLoop(uint32_t now) {
+   rpl::hintHz = c3ui::liveNow();                         // 3.32: pano on the screen helps the ripple pick the turn
+   static bool rplWas = false;                            // INFO gets / loses RPL=1 when the board comes / goes
+   if (rpl::present() != rplWas) { rplWas = rpl::present(); bleUpdateInfo(true); }
++  {                                                      // 3.38: new ripple numbers (CMR) to the app, at most every 2.5 s; once more when they go stale
++    static uint16_t seqWas = 0; static uint32_t sentAt = 0; static bool had = false; static uint8_t stWas = 0;
++    const bool has = rpl::present() && rpl::freshNow(6000); const uint8_t st = has ? rpl::lastSt() : 0;
++    if (appConn() && rplWas && (has != had || (st != stWas && now - sentAt >= 1000) || (st == rpl::ST_OK && rpl::lastSeq() != seqWas && now - sentAt >= 2500))) {
++      seqWas = rpl::lastSeq(); sentAt = now; had = has; stWas = st; bleUpdateInfo(true);
++    } else if (!appConn()) { had = false; stWas = 0; }
++  }
+   dirLedStep(now);
+ }
+ static void rplSerial(const char* s) { rpl::serialLine(s); }
+diff --git a/PanoTrio/pano_c3ui.h b/PanoTrio/pano_c3ui.h
+index 2fffca1..ecb0967 100644
+--- a/PanoTrio/pano_c3ui.h
++++ b/PanoTrio/pano_c3ui.h
+@@ -540,24 +540,26 @@ static void drawComm() {
+     return;
+   }
+   const bool ok = r.st == rpl::ST_OK && rpl::fresh(r, 6000);
+-  // top card: score, grade, one line on the worst part, current / ripple / turns
++  // top card (3.38): the measured numbers first, the score (first-guess limits) small on the left
+   card(8, 27, 304, 66);
+   if (ok) {
+-    snprintf(t, sizeof(t), "%u", (unsigned)sc); text(t, 20, 60, fN40, INK, middle_left);
+-    const int sw = tw(t, fN40); const uint8_t g = sc >= 85 ? 0 : sc >= 65 ? 1 : 2;
+-    text(g == 0 ? "좋음" : g == 1 ? "보통" : "점검", 24 + sw, 72, fM, g == 0 ? GOOD : g == 1 ? WARN : BAD, middle_left);
++    const uint8_t g = sc >= 85 ? 0 : sc >= 65 ? 1 : 2;
++    text("임시 점수", 16, 37, fL, MUTE, middle_left);
++    snprintf(t, sizeof(t), "%u", (unsigned)sc); text(t, 16, 62, fN30, INK, middle_left);
++    text(g == 0 ? "좋음" : g == 1 ? "보통" : "점검", 16, 85, fL, g == 0 ? GOOD : g == 1 ? WARN : BAD, middle_left);
+     const char* why = "6칸 고르고 튐 없음";
+     char wb[48];
+     if (r.worst == rpl::W_LOW) { snprintf(wb, sizeof(wb), "%u번 칸이 낮아요 (%d%%)", r.lowIdx + 1, (int)lroundf(r.low * 100)); why = wb; }
+     else if (r.worst == rpl::W_EVEN) { why = "칸 높이가 고르지 않아요"; }
+     else if (r.worst == rpl::W_SPIKE) {
+       int mt = 0; for (int k = 1; k < rpl::TEETH; ++k) if (r.spk[k] > r.spk[mt]) mt = k;
+-      snprintf(wb, sizeof(wb), "튐 %.1f번/바퀴 · %d번 칸에 많아요", r.spr, mt + 1); why = wb;
++      snprintf(wb, sizeof(wb), "튐이 %d번 칸에 많아요", mt + 1); why = wb;
+     }
+     else if (r.worst == rpl::W_NOISE) { why = "바퀴마다 파형이 흔들려요"; }
+-    text(why, 112, 44, fM, r.worst == rpl::W_NONE ? GOOD : WARN, middle_left);
+-    snprintf(t, sizeof(t), "%.2f A · 리플 %.0f%% · %.0f Hz", r.iA, r.ripPct, r.fRot); text(t, 112, 66, fL, MUTE, middle_left);
+-    snprintf(t, sizeof(t), "튐 %.2f/바퀴 · 흔들림 %.2f", r.spr, r.nr); text(t, 112, 82, fL, MUTE, middle_left);
++    text(why, 84, 39, fM, r.worst == rpl::W_NONE ? GOOD : WARN, middle_left);
++    snprintf(t, sizeof(t), "전류 %.2f A · 리플 %.0f mA (%.1f%%)", r.iA, r.ppMa, r.ripPct); text(t, 84, 56, fL, INK, middle_left);
++    snprintf(t, sizeof(t), "톱니 %.0f mA · 높이 차이 %.0f mA (±%.1f%%)", r.hmMa, r.dMa, r.cv * 100); text(t, 84, 71, fL, INK, middle_left);
++    snprintf(t, sizeof(t), "튐 %u번 / %u바퀴 · 흔들림 %.0f%%", (unsigned)r.spkN, (unsigned)r.turns, r.nr * 100); text(t, 84, 85, fL, INK, middle_left);
+   } else {
+     const char* m = "재는 중이에요";
+     if (r.st == rpl::ST_STOP) m = "모터를 돌리면 재요";
+@@ -602,7 +604,7 @@ static void drawComm() {
+     C.fillRect(x + 6, by + 4 + full - hgt, 10, hgt, col);
+     C.drawFastHLine(x + 4, by + 4 + full - (int)lroundf(full / 1.3f), 14, MUTE);   // 100% mark
+     snprintf(t, sizeof(t), "%d", k + 1); text(t, x + 30, by + 13, fM, INK, middle_center);
+-    snprintf(t, sizeof(t), "%d%%", (int)lroundf(v * 100)); text(t, x + bw / 2, by + bh - 8, fL, col, middle_center);
++    snprintf(t, sizeof(t), "%.0fmA", r.hMa[k]); text(t, x + bw / 2, by + bh - 8, fL, col, middle_center);   // 3.38: measured height (bar = vs. average)
+     if (r.spk[k]) { snprintf(t, sizeof(t), "튐%u", (unsigned)std::min<unsigned>(r.spk[k], 99)); text(t, x + 30, by + 28, fL, BAD, middle_center); }
+   }
+ }
+diff --git a/PanoTrio/pano_ripple.h b/PanoTrio/pano_ripple.h
+index 575517c..128451b 100644
+--- a/PanoTrio/pano_ripple.h
++++ b/PanoTrio/pano_ripple.h
+@@ -24,6 +24,8 @@ struct Res {
+   float cv = 0, low = 0, spr = 0, nr = 0;                  // tooth spread (std/mean), lowest tooth, spikes per turn, turn-to-turn noise
+   uint8_t lowIdx = 0, spk[TEETH] = { 0 };                  // weakest tooth, spikes seen in each tooth
+   uint8_t score = 0, grade = 255, worst = W_NONE;          // 0..100, 0 good / 1 fair / 2 check
++  float ppMa = 0, hMa[TEETH] = { 0 }, hmMa = 0, dMa = 0;  // 3.38 measured: average-turn p-p, each tooth height, mean tooth, highest - lowest tooth (mA)
++  uint16_t spkN = 0, turns = 0;                            // 3.38: spikes counted in this capture, turns in it
+   float wave[BINS] = { 0 };                                // one average turn (mA), starting at a commutation dip
+   int16_t rawLo[RAWN] = { 0 }, rawHi[RAWN] = { 0 };       // two turns of raw current (mA), min / max per column
+   int rawN = 0;
+@@ -170,6 +172,8 @@ static bool analyze(const int16_t* mv, int n, float fs, float offMv, float mvPer
+     h[t] = std::max(0.0f, top - base); hs += h[t];
+   }
+   const float hm = hs / TEETH;
++  r.ppMa = pp; r.hmMa = hm;
++  { float a = 1e30f, b = -1e30f; for (int t = 0; t < TEETH; ++t) { r.hMa[t] = h[t]; a = std::min(a, h[t]); b = std::max(b, h[t]); } r.dMa = b - a; }
+   float var = 0, lo = 1e9f;
+   for (int t = 0; t < TEETH; ++t) {
+     r.teeth[t] = hm > 0 ? h[t] / hm : 0;
+@@ -202,6 +206,7 @@ static bool analyze(const int16_t* mv, int n, float fs, float offMv, float mvPer
+       }
+     }
+     r.spr = ev / (float)(n / Lbest);
++    r.spkN = (uint16_t)std::min(ev, 65535); r.turns = (uint16_t)lround(n / Lbest);
+   }
+   // two turns of raw current for the scope view (starting at the same dip)
+   {
+@@ -372,7 +377,29 @@ static void info(char* o, size_t n) {                    // INFO: only with a bo
+   if (!n) return; o[0] = 0;
+   if (!present_) return;
+   if (smoothScore && histN) snprintf(o, n, ";RPL=1;CMS=%u", (unsigned)smoothScore); else snprintf(o, n, ";RPL=1");
++  // 3.38: the measured numbers behind the score (the app shows them). CMR=st,mA,rip%x10,pp mA,tooth mA,tooth diff mA,
++  // cv x1000,low %,low tooth,spikes/turn x100,spikes,turns,noise x100,turns/s x10,age 0.1 s; CMT=6 tooth heights mA.
++  // st 4 = OK (all fields), otherwise only st and mA (1 stopped, 2 weak / speed changing, 3 over range).
++  struct { uint8_t st, lowIdx; uint32_t at; float iA, ripPct, ppMa, hmMa, dMa, cv, low, spr, nr, fRot, hMa[TEETH]; uint16_t spkN, turns; } r;   // not the whole Res (1.5 kB) on a BLE stack
++  portENTER_CRITICAL(&mux);
++  r.st = pub.st; r.lowIdx = pub.lowIdx; r.at = pub.at; r.iA = pub.iA; r.ripPct = pub.ripPct; r.ppMa = pub.ppMa; r.hmMa = pub.hmMa; r.dMa = pub.dMa;
++  r.cv = pub.cv; r.low = pub.low; r.spr = pub.spr; r.nr = pub.nr; r.fRot = pub.fRot; r.spkN = pub.spkN; r.turns = pub.turns;
++  for (int t = 0; t < TEETH; ++t) r.hMa[t] = pub.hMa[t];
++  portEXIT_CRITICAL(&mux);
++  const int32_t ago = r.at ? (int32_t)(millis() - r.at) : 0x7fffffff;
++  if (ago > 6000) return;
++  const size_t l = strlen(o); const unsigned age = ago <= 0 ? 0 : (unsigned)std::min<int32_t>(ago / 100, 99);
++  if (r.st != ST_OK) { snprintf(o + l, n - l, ";CMR=%u,%ld", (unsigned)r.st, lroundf(r.iA * 1000)); return; }
++  const int k = snprintf(o + l, n - l, ";CMR=%u,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%u,%ld,%u,%u,%ld,%ld,%u;CMT=", (unsigned)r.st, lroundf(r.iA * 1000), lroundf(r.ripPct * 10),
++                         lroundf(r.ppMa), lroundf(r.hmMa), lroundf(r.dMa), lroundf(r.cv * 1000), lroundf(r.low * 100), (unsigned)(r.lowIdx + 1), lroundf(r.spr * 100),
++                         (unsigned)r.spkN, (unsigned)r.turns, lroundf(r.nr * 100), lroundf(r.fRot * 10), age);
++  if (k < 0 || l + k >= n) { o[l] = 0; return; }
++  size_t m = l + k;
++  for (int t = 0; t < TEETH && m + 8 < n; ++t) m += snprintf(o + m, n - m, "%s%ld", t ? "." : "", lroundf(r.hMa[t]));
+ }
++static bool freshNow(uint32_t ms) { portENTER_CRITICAL(&mux); const uint32_t at = pub.at; portEXIT_CRITICAL(&mux); return at && (int32_t)(millis() - at) < (int32_t)ms; }
++static uint8_t lastSt() { portENTER_CRITICAL(&mux); const uint8_t q = pub.st; portEXIT_CRITICAL(&mux); return q; }
++static uint16_t lastSeq() { portENTER_CRITICAL(&mux); const uint16_t q = pub.seq; portEXIT_CRITICAL(&mux); return q; }
+ static const char* worstName(uint8_t w) { return w == W_EVEN ? "even" : w == W_LOW ? "low" : w == W_SPIKE ? "spike" : w == W_NOISE ? "noise" : "-"; }
+ static void serialLine(const char* s) {                  // RPL (last result) / RPL PROBE / RPLRAW (next capture as numbers)
+   if (!Serial) return;
+@@ -382,6 +409,8 @@ static void serialLine(const char* s) {                  // RPL (last result) /
+   Serial.printf("RPL present=%d failed=%d ms=%lu off=%.1f%s st=%u I=%.3fA rip=%.1f%% f=%.1fHz score=%u(avg %u) g=%u worst=%s cv=%.3f low=%.2f(%u) spr=%.2f nr=%.2f\n",
+                 (int)present_, (int)failed, (unsigned long)anaMs, offMv, offOk ? "" : "?", r.st, r.iA, r.ripPct, r.fRot, r.score, smoothScore, r.grade, worstName(r.worst), r.cv, r.low, r.lowIdx + 1, r.spr, r.nr);
+   if (r.st == ST_OK) {
++    Serial.printf("RPL pp=%.0fmA tooth=%.0fmA diff=%.0fmA spikes=%u/%u turns\n", r.ppMa, r.hmMa, r.dMa, (unsigned)r.spkN, (unsigned)r.turns);
++    Serial.printf("RPL teethmA"); for (int t = 0; t < TEETH; ++t) Serial.printf(" %.0f", r.hMa[t]); Serial.printf("\n");
+     Serial.printf("RPL teeth"); for (int t = 0; t < TEETH; ++t) Serial.printf(" %.2f", r.teeth[t]); Serial.printf("  spikes"); for (int t = 0; t < TEETH; ++t) Serial.printf(" %u", r.spk[t]); Serial.printf("\n");
+     Serial.printf("RPL wave"); for (int b = 0; b < BINS; ++b) Serial.printf(" %.0f", r.wave[b]); Serial.printf("\n");
+   }
+diff --git a/tools/port_cores3.js b/tools/port_cores3.js
+index c08267a..e3a76a5 100644
+--- a/tools/port_cores3.js
++++ b/tools/port_cores3.js
+@@ -36,7 +36,7 @@ s = s.replaceAll('M5.Display.', 'SCR.')
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.36";', 'static const char* const APP_VER  = "3.36";   // 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.38";', 'static const char* const APP_VER  = "3.38";   // 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
