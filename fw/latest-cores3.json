@@ -1,9 +1,9 @@
 {
- "ver": "3.38",
- "size": 2099872,
- "sha256": "89cc4b3fa3cf1fcef864c90b8c29340398fcefda5aa4c5e861e81613091befc1",
- "sig": "mMSDIb4sanYBRXlwkImxODhBQl0_xeVOHSfAcH6cE4fe7rTWweLbTMSRmYUzy98yGWnBi2RmLVClCaqDs8twHQ",
+ "ver": "3.39",
+ "size": 2110512,
+ "sha256": "b56d98ab16a43b276b346d109131187cd491699f417c58a2e90150124520bb70",
+ "sig": "vJBBzPMIZcfjunzHJ2CH_60KnW4nFAaDPXcJWaC9u-4_S5noCp1-s36dL4TytCFYvqcqtgUe2D69fupz8aJIzg",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.38.app.bin",
- "note": "CoreS3: 코뮤 화면에 리플·톱니 높이 차이·튐 횟수 실측값 표시"
+ "bin": "fw/PanoCheck-C3-3.39.app.bin",
+ "note": "CoreS3: 리플 보드를 못 찾을 때도 코뮤 화면에서 G1 전압과 배선 확인 안내"
 }
