@@ -1,0 +1,101 @@
+diff --git a/PanoTrio/PanoTrio.ino b/PanoTrio/PanoTrio.ino
+index f54cbfe..a0369eb 100644
+--- a/PanoTrio/PanoTrio.ino
++++ b/PanoTrio/PanoTrio.ino
+@@ -46,7 +46,7 @@ class BLECharacteristic;   // forward decl for the auto-generated prototype of l
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.38";
++static const char* const APP_VER  = "3.39";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+diff --git a/PanoTrio/pano_c3ui.h b/PanoTrio/pano_c3ui.h
+index ecb0967..d15c080 100644
+--- a/PanoTrio/pano_c3ui.h
++++ b/PanoTrio/pano_c3ui.h
+@@ -339,9 +339,9 @@ static void drawMeas() {
+   // chips (tap = change)
+   int cx = 302; const char* rn = rangeName(); cx -= chipW(rn); chip(cx, 39, rn, false, gRange == RANGE_LOW && !winOn() ? BAD : 0); hit(cx - 4, 34, chipW(rn) + 8, 28, H_RANGE);
+   cx -= chipW(modeName(gMode)) + 5; chip(cx, 39, modeName(gMode), false, CY2); hit(cx - 4, 34, chipW(modeName(gMode)) + 8, 28, H_MODE);
+-  if (rpl::present()) {                                   // 3.32: commutator score (tap = waveform screen)
+-    char cs[16]; const uint8_t sc = rpl::score(); const rpl::Res rr = rpl::get(); const bool ok = sc && rpl::fresh(rr, 6000);
+-    if (ok) snprintf(cs, sizeof(cs), "코뮤 %u", (unsigned)sc); else strcpy(cs, "코뮤 ›");
++  {                                                       // 3.32: commutator score (tap = waveform screen); 3.39: also without a board ("코뮤 ?" opens the check)
++    char cs[16]; const uint8_t sc = rpl::score(); const rpl::Res rr = rpl::get(); const bool ok = rpl::present() && sc && rpl::fresh(rr, 6000);
++    if (ok) snprintf(cs, sizeof(cs), "코뮤 %u", (unsigned)sc); else strcpy(cs, rpl::present() ? "코뮤 ›" : "코뮤 ?");
+     cx -= chipW(cs) + 5; chip(cx, 39, cs, false, !ok ? CARD2 : sc >= 85 ? OKBG : sc >= 65 ? RGB(0x8a, 0x6a, 0x10) : BAD); hit(cx - 4, 34, chipW(cs) + 8, 28, H_COMM);
+   }
+   char t[48];
+@@ -532,11 +532,24 @@ static void drawPsu() {
+ // the average turn on top), the 6 teeth (commutator segments in turn) as bars, sparks per tooth.
+ static void drawComm() {
+   statusBar("코뮤 상태", true);
+-  const rpl::Res r = rpl::get(); const uint8_t sc = rpl::score(); char t[64];
++  const rpl::Res r = rpl::get(); const uint8_t sc = rpl::score(); char t[96];
+   if (!rpl::present()) {
+     card(8, 30, 304, 200);
+-    text("리플 보드가 연결되지 않았어요", W / 2, 110, fT, INK, middle_center);
+-    text("G1(Port A)에 INA240 보드를 꽂으면 켜져요", W / 2, 136, fL, MUTE, middle_center);
++    text("리플 보드를 못 찾았어요", W / 2, 52, fT, INK, middle_center);
++    // 3.39: what G1 reads with the pull-down / pull-up. A connected, powered INA240 holds G1 still (difference under 400 mV).
++    const float dn = rpl::probeDn, up = rpl::probeUp;
++    if (rpl::isFailed()) text("ADC를 켜지 못했어요 (펌웨어 문제)", W / 2, 84, fM, BAD, middle_center);
++    else if (rpl::probeN == 0 || dn < 0 || up < 0) text("확인 중이에요…", W / 2, 84, fM, MUTE, middle_center);
++    else {
++      snprintf(t, sizeof(t), "G1 전압: 아래로 당김 %.0f mV · 위로 당김 %.0f mV", dn, up); text(t, W / 2, 80, fL, INK, middle_center);
++      const char* why = up - dn >= 2000 ? "G1에 아무것도 안 닿은 것처럼 보여요" : "G1이 흔들려요 (선이 헐겁거나 보드 전원이 약해요)";
++      text(why, W / 2, 100, fM, WARN, middle_center);
++    }
++    text("확인할 것", 20, 128, fM, ACC, middle_left);
++    text("① INA240 OUT → 1kΩ → Port A 하양(G1)", 20, 150, fL, INK, middle_left);
++    text("② VCC → Port C 노랑(G17), GND → Port A 검정", 20, 170, fL, INK, middle_left);
++    text("③ 1kΩ 뒤 G1 쪽에 10nF → GND (OUT 쪽 아님)", 20, 190, fL, INK, middle_left);
++    text("④ VCC와 GND 사이가 3.3 V인지 (테스터)", 20, 210, fL, INK, middle_left);
+     return;
+   }
+   const bool ok = r.st == rpl::ST_OK && rpl::fresh(r, 6000);
+diff --git a/PanoTrio/pano_ripple.h b/PanoTrio/pano_ripple.h
+index 128451b..d42cc0e 100644
+--- a/PanoTrio/pano_ripple.h
++++ b/PanoTrio/pano_ripple.h
+@@ -263,6 +263,8 @@ static volatile bool dumpRaw = false;
+ static uint32_t anaMs = 0;                               // last analysis time (serial RPL)                    // serial RPLRAW: print the next capture
+ 
+ static bool present() { return present_; }
++static volatile float probeDn = -1, probeUp = -1; static volatile uint32_t probeN = 0;   // 3.39: last probe (mV at G1 with pull-down / pull-up)
++static bool isFailed() { return failed; }
+ static Res get() { Res r; portENTER_CRITICAL(&mux); r = pub; portEXIT_CRITICAL(&mux); return r; }
+ static bool fresh(const Res& r, uint32_t ms = 3000) { return r.at && millis() - r.at < ms; }
+ static uint8_t score() { return smoothScore; }
+@@ -316,6 +318,7 @@ static bool probe(float* dn = nullptr, float* up = nullptr) {
+   const bool b = grab(cap, 512); const float vu = meanOf(cap, 512);
+   gpio_pullup_dis(g); gpio_pulldown_dis(g);
+   if (dn) *dn = vd; if (up) *up = vu;
++  probeDn = a ? vd : -1; probeUp = b ? vu : -1; probeN++;   // 3.39: shown on the 코뮤 screen when no board is found
+   return a && b && (vu - vd) < 400.0f;
+ }
+ static void publish(const Res& r) { portENTER_CRITICAL(&mux); pub = r; portEXIT_CRITICAL(&mux); }
+@@ -404,7 +407,7 @@ static const char* worstName(uint8_t w) { return w == W_EVEN ? "even" : w == W_L
+ static void serialLine(const char* s) {                  // RPL (last result) / RPL PROBE / RPLRAW (next capture as numbers)
+   if (!Serial) return;
+   if (!strncmp(s, "RPLRAW", 6)) { if (present_) dumpRaw = true; else Serial.printf("RPL no board\n"); return; }
+-  if (!strncmp(s, "RPL PROBE", 9)) { Serial.printf("RPL probe only runs in the background (present=%d)\n", (int)present_); return; }
++  if (!strncmp(s, "RPL PROBE", 9)) { Serial.printf("RPL probe present=%d failed=%d n=%lu down=%.0fmV up=%.0fmV (board if up-down < 400)\n", (int)present_, (int)failed, (unsigned long)probeN, probeDn, probeUp); return; }
+   const Res r = get();
+   Serial.printf("RPL present=%d failed=%d ms=%lu off=%.1f%s st=%u I=%.3fA rip=%.1f%% f=%.1fHz score=%u(avg %u) g=%u worst=%s cv=%.3f low=%.2f(%u) spr=%.2f nr=%.2f\n",
+                 (int)present_, (int)failed, (unsigned long)anaMs, offMv, offOk ? "" : "?", r.st, r.iA, r.ripPct, r.fRot, r.score, smoothScore, r.grade, worstName(r.worst), r.cv, r.low, r.lowIdx + 1, r.spr, r.nr);
+diff --git a/tools/port_cores3.js b/tools/port_cores3.js
+index e3a76a5..6c4d68e 100644
+--- a/tools/port_cores3.js
++++ b/tools/port_cores3.js
+@@ -36,7 +36,7 @@ s = s.replaceAll('M5.Display.', 'SCR.')
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.38";', 'static const char* const APP_VER  = "3.38";   // 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.39";', 'static const char* const APP_VER  = "3.39";   // 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1

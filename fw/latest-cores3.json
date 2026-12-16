@@ -1,9 +1,9 @@
 {
- "ver": "3.38",
- "size": 2099872,
- "sha256": "89cc4b3fa3cf1fcef864c90b8c29340398fcefda5aa4c5e861e81613091befc1",
- "sig": "mMSDIb4sanYBRXlwkImxODhBQl0_xeVOHSfAcH6cE4fe7rTWweLbTMSRmYUzy98yGWnBi2RmLVClCaqDs8twHQ",
+ "ver": "3.40",
+ "size": 2111024,
+ "sha256": "53ab9e9fdb7a343878efeda9a5bf8d8515f5f8cf4ed27541363c53d6870f915a",
+ "sig": "A82LiYEbNC6-e4H0kMgR_rHhHoDISWL41K7WQsmgx5FZKWaMvRH9zEvovuXqiAqyqc1zVRB-MhJAqW0RZySRTg",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.38.app.bin",
- "note": "CoreS3: 코뮤 화면에 리플·톱니 높이 차이·튐 횟수 실측값 표시"
+ "bin": "fw/PanoCheck-C3-3.40.app.bin",
+ "note": "CoreS3: 리플 보드 0점을 DPS 전류로 자동 맞춤 (출력 껐다 켤 필요 없음)"
 }

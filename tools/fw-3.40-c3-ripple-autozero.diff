@@ -1,0 +1,73 @@
+diff -ru ../3.39-c3/new/PanoTrio/PanoTrio.ino new/PanoTrio/PanoTrio.ino
+--- ../3.39-c3/new/PanoTrio/PanoTrio.ino	2026-12-16 14:49:14.996575007 +0000
++++ new/PanoTrio/PanoTrio.ino	2026-12-16 14:58:42.098616176 +0000
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.39";
++static const char* const APP_VER  = "3.40";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+diff -ru ../3.39-c3/new/PanoTrio/pano_ripple.h new/PanoTrio/pano_ripple.h
+--- ../3.39-c3/new/PanoTrio/pano_ripple.h	2026-12-16 14:49:14.996334365 +0000
++++ new/PanoTrio/pano_ripple.h	2026-12-16 14:58:42.098441907 +0000
+@@ -256,6 +256,8 @@
+ static volatile bool present_ = false, failed = false;
+ static volatile float hintHz = 0;                        // set by the loop (pano on the screen)
+ static float offMv = 0; static bool offOk = false;       // amplifier output at 0 A (learned while the motor stands)
++static uint8_t offSrc = 0;                               // 3.40: 0 none, 1 output off / standing (exact), 2 matched to the DPS current while running
++static float gainMv = MV_PER_A; static uint8_t gainN = 0; // 3.40: mV per A, refined from the DPS current once the zero is exact
+ static Res pub; static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+ static uint8_t hist[3] = { 0 }; static uint8_t histN = 0;
+ static uint8_t smoothScore = 0;
+@@ -353,11 +355,26 @@
+       for (int i = 0; i < N; i += 4) s2 += (cap[i] - m) * (cap[i] - m); const float sd = sqrtf(s2 / (N / 4));
+       bool idle = false;                                   // DPS output off = no current for sure (also a mid-supply REF board)
+       if (rmt::dps::ready()) idle = !rmt::dps::get().on;
+-      if ((idle && m < 2000 && sd < 25) || (m < 400 && sd < 12)) { offMv = offOk ? offMv * 0.8f + m * 0.2f : m; offOk = true; }
++      if ((idle && m < 2000 && sd < 25) || (m < 400 && sd < 12)) {
++        offMv = (offOk && offSrc == 1) ? offMv * 0.8f + m * 0.2f : m; offOk = true; offSrc = 1;
++      } else if (rmt::dps::ready()) {
++        // 3.40: the motor runs and the DPS says how much current flows: no need to switch the output off first.
++        // Without an exact zero, take the gain as given and solve the zero; with one, refine the gain instead.
++        const auto d = rmt::dps::get();
++        if (d.on && !d.cc && d.i >= 0.05f && d.i < 3.5f && millis() - d.t < 1500 && m < 2950) {
++          if (offSrc != 1) {
++            const float o = m - d.i * gainMv;
++            if (o > -50.0f && o < 2500.0f) { offMv = offSrc == 2 ? offMv * 0.7f + o * 0.3f : o; offOk = true; offSrc = 2; }
++          } else if (d.i >= 0.1f) {
++            const float g = (m - offMv) / d.i;
++            if (g > 250.0f && g < 4000.0f) { gainMv = gainN ? gainMv * 0.8f + g * 0.2f : g; if (gainN < 255) gainN++; }
++          }
++        }
++      }
+     }
+     r.at = millis(); r.seq++;
+     const uint32_t t0 = millis();
+-    analyze(cap, N, FS, offOk ? offMv : 0.0f, MV_PER_A, hintHz, scr, r);
++    analyze(cap, N, FS, offOk ? offMv : 0.0f, gainMv, hintHz, scr, r);
+     r.at = millis() | 1; anaMs = r.at - t0;
+     if (r.st == ST_OK) {
+       hist[histN % 3] = r.score; histN++;
+@@ -409,6 +426,7 @@
+   if (!strncmp(s, "RPLRAW", 6)) { if (present_) dumpRaw = true; else Serial.printf("RPL no board\n"); return; }
+   if (!strncmp(s, "RPL PROBE", 9)) { Serial.printf("RPL probe present=%d failed=%d n=%lu down=%.0fmV up=%.0fmV (board if up-down < 400)\n", (int)present_, (int)failed, (unsigned long)probeN, probeDn, probeUp); return; }
+   const Res r = get();
++  Serial.printf("RPL zero=%s gain=%.0fmV/A(n=%u)\n", offSrc == 1 ? "off" : offSrc == 2 ? "dps" : "none", gainMv, (unsigned)gainN);
+   Serial.printf("RPL present=%d failed=%d ms=%lu off=%.1f%s st=%u I=%.3fA rip=%.1f%% f=%.1fHz score=%u(avg %u) g=%u worst=%s cv=%.3f low=%.2f(%u) spr=%.2f nr=%.2f\n",
+                 (int)present_, (int)failed, (unsigned long)anaMs, offMv, offOk ? "" : "?", r.st, r.iA, r.ripPct, r.fRot, r.score, smoothScore, r.grade, worstName(r.worst), r.cv, r.low, r.lowIdx + 1, r.spr, r.nr);
+   if (r.st == ST_OK) {
+diff -ru ../3.39-c3/new/tools/port_cores3.js new/tools/port_cores3.js
+--- ../3.39-c3/new/tools/port_cores3.js	2026-12-16 14:49:14.996918473 +0000
++++ new/tools/port_cores3.js	2026-12-16 14:58:42.100706929 +0000
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.39";', 'static const char* const APP_VER  = "3.39";   // 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.40";', 'static const char* const APP_VER  = "3.40";   // 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
