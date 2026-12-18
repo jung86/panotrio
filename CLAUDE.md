@@ -24,6 +24,7 @@
 
 ## 3. 현재 버전 (2026-11-25 기준)
 
+- 앱: **2026-12-16d** (16d: 오류 #118 「전원공급기 다시 연결 3번 실패 (usb)」(안드로이드, 길들이기 46분째 DPS USB 멈춤). 1번째 다시 연결이 4분 멈춤(dev.close() 등 WebUSB 호출에 시간 제한 없음), 2·3번째는 쓰기 시간 초과인데 #92 USB 초기화는 transfer error만 받아서 안 함, 조용한 실패 이유 기록 없음. usbT(f, ms, what): dpsOpenUsb의 close 2.5·open 5·selectConfiguration·claim 3·control 2·clearHalt 1.5초(UsbTimeout). dpsRecover: 멈춘 usb 링크는 close 대신 link.reset() 후 dpsKnown으로 다시 나타날 때까지 최대 5초. dpsConnect 초기화 조건에 UsbTimeout·「시간 초과」 추가, silent 실패는 diag 「DPS 조용한 연결 실패: …」. 다시 연결 중엔 usb connect 이벤트의 자동 연결 안 함(opt.rec만, 그게 먼저 붙으면 폴이 멈춰 실패로 끝났음). 가상 WebUSB 시험: USB만 멈춤 3초 만에 복구, 전원공급기 자체 멈춤 35초에 포기 안내.)
 - 앱: **2026-12-16c** (16c: 오류 #102 「전원공급기 다시 연결 3번 실패 (ble)」(CoreS3 3.36). dpsRecover가 CoreS3를 기다리는 조건을 시도마다의 링크로 봐서 1번째 실패 뒤 링크가 없으니 2·3번째는 1초 만에 끝났음 → 멈춘 링크(l0) 종류로 판단, 시도마다 최대 15초 dpsBleOk 기다림, CoreS3에 전원공급기 없으면(RMD=0) USB 쪽 시도 안 함, 포기 문구는 「CoreS3가 다시 찾으면 저절로 다시 연결」(INFO RMD=1이 오면 원래 자동 연결).)
 - 앱: **2026-12-16b** (16b: 오류 #105 같은 아이폰 Bluefy 사용자, 목록이 5번 「number 2」로 닫히고 마지막 32초 뒤 취소, 이 폰 연결 기록 0개 → Bluefy는 취소를 숫자 2로 거절함(16a가 목록 닫힘으로 처리 맞음). 스틱이 안 보인 원인은 스틱 쪽(꺼짐·펌웨어 미설치·다른 폰 연결) 또는 Bluefy 블루투스 권한. btFindHelp·btHelp에 아이폰 항목: 설정 → Bluefy → 블루투스 허용, 처음 받은 스틱은 아이폰으로 펌웨어 설치 불가.)
 - 앱: **2026-12-16a** (16a: 오류 #100 아이폰 Bluefy 「스틱 연결 실패: undefined: undefined」(#home, 스틱 없음, 13분 간격 2번). Bluefy가 requestDevice를 Error가 아닌 값(undefined 등)으로 거절함. btErr(e)가 문자열·객체·빈 값을 Error{name,message,empty,raw}로 바꿈(connect·myStick 둘 다), 메시지에 cancel이 있거나 아이폰에서 빈 값이면 목록 닫힘으로 보고 btFindHelp(5초 넘게 봤으면), 그 밖의 실패 보고에는 [raw]를 붙임.)
