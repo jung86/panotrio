@@ -1,0 +1,250 @@
+diff -ru build-3.44c3-src/new/PanoTrio/PanoTrio.ino build-3.45c3-src/new/PanoTrio/PanoTrio.ino
+--- build-3.44c3-src/new/PanoTrio/PanoTrio.ino	2026-12-21 08:00:58.448831000 +0900
++++ build-3.45c3-src/new/PanoTrio/PanoTrio.ino	2026-12-21 08:21:23.467641200 +0900
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.44";
++static const char* const APP_VER  = "3.45";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -591,15 +591,27 @@
+ // The whole 240x135 screen is drawn off-screen (bigCanvas, PSRAM) and pushed at once: no flicker.
+ namespace ck {
+ static constexpr uint16_t C565(uint32_t c) { return (uint16_t)((((c >> 16) & 0xF8) << 8) | (((c >> 8) & 0xFC) << 3) | ((c & 0xFF) >> 3)); }
++#if defined(ARDUINO_M5STACK_CORES3)
++// 3.45 CoreS3: F1 theme (black, white, racing red; the sticks keep the cockpit tones below)
++static const uint16_t BG = C565(0x0b0b0d), PANEL = C565(0x16161b), LINE = C565(0x2e2e36), CY = C565(0xffffff),
++                      OR = C565(0xe8112d), INK = C565(0xffffff), MUTE = C565(0x8e8e98), RD = C565(0xe8112d),
++                      GOOD = C565(0x19d36b), WARN = C565(0xffd21f), GHOST = C565(0x16161b), TRACK = C565(0x202027),
++                      REDZ = C565(0x5a1418), OFFL = C565(0x1c1c22), DARKL = C565(0x4a4a52), BLU = C565(0x3d7bff);
++#else
+ static const uint16_t BG = C565(0x04060a), PANEL = C565(0x0b1118), LINE = C565(0x17324a), CY = C565(0x18f0ff),
+                       OR = C565(0xff7a1a), INK = C565(0xe6f6ff), MUTE = C565(0x7d97ab), RD = C565(0xff2d2d),
+                       GOOD = C565(0x46e07a), WARN = C565(0xffd43b), GHOST = C565(0x0b1a24), TRACK = C565(0x12263a),
+                       REDZ = C565(0x5a1418), OFFL = C565(0x0f1d28), DARKL = C565(0x3b4f60);
++#endif
+ // shift lights: n blocks, the first 55 % cyan, then orange, the last 15 % red
+ static void shift(LovyanGFX& g, int x, int y, int w, int h, int n, int lit, int gap = 2) {
+   const int sw = (w - gap * (n - 1)) / n;
+   for (int i = 0; i < n; ++i) {
++#if defined(ARDUINO_M5STACK_CORES3)
++    const float z = (float)i / n; const uint16_t c = z < 0.4f ? GOOD : z < 0.75f ? RD : BLU;   // 3.45 CoreS3: F1 wheel lights
++#else
+     const float z = (float)i / n; const uint16_t c = z < 0.55f ? CY : z < 0.85f ? OR : RD;
++#endif
+     g.fillRect(x + i * (sw + gap), y, sw, h, i < lit ? c : OFFL);
+   }
+ }
+@@ -667,8 +679,13 @@
+   const bool bigScr = W >= 300;
+   g.fillScreen(BG);
+   const int vx = W / 2, vy = H * 0.46f;                  // road lines to the horizon
+-  for (int i = -8; i <= 8; ++i) g.drawLine(vx, vy, vx + i * (bigScr ? 50 : 40), H, C565(0x0d2533));
+-  for (float y = vy + 8, k = bigScr ? 3 : 2; y < H; y += k, k *= 1.45f) g.drawFastHLine(0, (int)y, W, C565(0x0d2533));
++#if defined(ARDUINO_M5STACK_CORES3)
++  const uint16_t road = C565(0x1c1c22);
++#else
++  const uint16_t road = C565(0x0d2533);
++#endif
++  for (int i = -8; i <= 8; ++i) g.drawLine(vx, vy, vx + i * (bigScr ? 50 : 40), H, road);
++  for (float y = vy + 8, k = bigScr ? 3 : 2; y < H; y += k, k *= 1.45f) g.drawFastHLine(0, (int)y, W, road);
+   const int cx = W / 2;
+   g.setTextPadding(0); g.setTextSize(1);
+   g.setFont(bigScr ? (const lgfx::IFont*)&fonts::Orbitron_Light_32 : (const lgfx::IFont*)&fonts::Orbitron_Light_24); g.setTextDatum(middle_left);
+@@ -676,9 +693,9 @@
+   g.fillRect(0, ty - (bigScr ? 18 : 13), W, bigScr ? 36 : 26, BG);
+   const int tx = cx - g.textWidth("PANO CHECK") / 2;
+   g.setTextColor(INK); g.drawString("PANO", tx, ty);
+-  g.setTextColor(CY); g.drawString("CHECK", tx + g.textWidth("PANO "), ty);
++  g.setTextColor(PANO_C3 ? RD : CY); g.drawString("CHECK", tx + g.textWidth("PANO "), ty);   // 3.45 CoreS3: red
+   g.setTextDatum(middle_center);
+-  g.drawFastHLine(cx - (bigScr ? 70 : 50), ty + (bigScr ? 19 : 14), bigScr ? 140 : 100, CY);
++  g.drawFastHLine(cx - (bigScr ? 70 : 50), ty + (bigScr ? 19 : 14), bigScr ? 140 : 100, PANO_C3 ? RD : CY);
+   g.setFont(bigScr ? (const lgfx::IFont*)&fonts::Font2 : (const lgfx::IFont*)&fonts::Font0); g.setTextColor(OR);
+   g.drawString("ENGINE START", cx, ty + (bigScr ? 32 : 22));
+   const int n = bigScr ? 24 : 20, bw = bigScr ? 260 : 200;   // rev lights: up and back down while the sound plays
+@@ -2042,7 +2059,7 @@
+   g.setTextPadding(0); g.setTextSize(1);
+   if (first) {
+     g.fillScreen(BG);
+-    g.setFont(&fonts::Orbitron_Light_24); g.setTextDatum(middle_center); g.setTextColor(CY);
++    g.setFont(&fonts::Orbitron_Light_24); g.setTextDatum(middle_center); g.setTextColor(PANO_C3 ? RD : CY);
+     g.drawString("UPDATING", W / 2, H * 22 / 100);
+     char t[32]; snprintf(t, sizeof(t), "v%s  >  v%s", APP_VER, ota::ver);
+     g.setFont(&fonts::Font2); g.setTextColor(MUTE); g.drawString(t, W / 2, H * 38 / 100);
+diff -ru build-3.44c3-src/new/PanoTrio/pano_c3ui.h build-3.45c3-src/new/PanoTrio/pano_c3ui.h
+--- build-3.44c3-src/new/PanoTrio/pano_c3ui.h	2026-12-21 08:01:31.120045400 +0900
++++ build-3.45c3-src/new/PanoTrio/pano_c3ui.h	2026-12-21 08:22:37.955425600 +0900
+@@ -9,11 +9,13 @@
+ 
+ // ------------------------------------------------------------------ look (same tones as the app)
+ static constexpr uint16_t RGB(uint8_t r, uint8_t g, uint8_t b) { return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)); }
+-// 3.20: cockpit tones (app cockpit: black, cyan + orange lights)
+-static const uint16_t BG = RGB(0x04, 0x06, 0x0a), CARD = RGB(0x0b, 0x11, 0x18), CARD2 = RGB(0x10, 0x1c, 0x28), LINE = RGB(0x17, 0x32, 0x4a),
+-                      INK = RGB(0xe6, 0xf6, 0xff), MUTE = RGB(0x7d, 0x97, 0xab), ACC = RGB(0xff, 0x7a, 0x1a), GOOD = RGB(0x46, 0xe0, 0x7a),
+-                      CY = RGB(0x18, 0xf0, 0xff), CY2 = RGB(0x0a, 0xa6, 0xc2),
+-                      WARN = RGB(0xfc, 0xc4, 0x19), BAD = RGB(0xe0, 0x31, 0x31), OKBG = RGB(0x2b, 0x8a, 0x3e), DIS = RGB(0x4a, 0x4a, 0x50);
++// 3.45: F1 theme like the app (2026-12-21a): black, white, racing red; tyre colours for the dock and tiles
++static const uint16_t BG = RGB(0x0b, 0x0b, 0x0d), CARD = RGB(0x16, 0x16, 0x1b), CARD2 = RGB(0x20, 0x20, 0x27), LINE = RGB(0x2e, 0x2e, 0x36),
++                      INK = RGB(0xff, 0xff, 0xff), MUTE = RGB(0x8e, 0x8e, 0x98), ACC = RGB(0xe8, 0x11, 0x2d), GOOD = RGB(0x19, 0xd3, 0x6b),
++                      CY = RGB(0xff, 0xff, 0xff), CY2 = RGB(0xe8, 0x11, 0x2d),
++                      WARN = RGB(0xff, 0xd2, 0x1f), BAD = RGB(0xe8, 0x11, 0x2d), OKBG = RGB(0x19, 0xa8, 0x5a), DIS = RGB(0x4a, 0x4a, 0x52),
++                      PUR = RGB(0xb0, 0x4d, 0xff), YEL = RGB(0xff, 0xd2, 0x1f), TYRE_H = RGB(0xf2, 0xf2, 0xf2),
++                      GREY = RGB(0x3a, 0x3a, 0x42), DOCK = RGB(0x18, 0x18, 0x1d), CHIPBG = RGB(0x2a, 0x2a, 0x31);
+ 
+ static lgfx::PointerWrapper wL, wM, wT, wN18, wN30, wN40, wN56;
+ static lgfx::VLWfont fL, fM, fT, fN18, fN30, fN40, fN56;
+@@ -42,25 +44,26 @@
+   font(f); C.setTextColor(col); C.setTextDatum(d); C.drawString(s, x, y);
+ }
+ static int tw(const char* s, lgfx::VLWfont& f) { font(f); return C.textWidth(s); }
+-static void card(int x, int y, int w, int h, uint16_t bg = CARD, uint16_t edge = LINE) {   // panel with two cut corners
+-  const int k = 7;
++// 3.45 F1: plate with the top right corner cut at a slant (8 px), no outline, 3 px stripe on the left (red unless a colour is given)
++static void card(int x, int y, int w, int h, uint16_t bg = CARD, uint16_t edge = LINE) {
++  const int k = 8;
+   C.fillRect(x, y, w, h, bg);
+-  C.fillTriangle(x, y, x + k, y, x, y + k, BG); C.fillTriangle(x + w - 1, y + h - 1, x + w - 1 - k, y + h - 1, x + w - 1, y + h - 1 - k, BG);
+-  C.drawLine(x + k, y, x + w - 1, y, edge); C.drawLine(x + w - 1, y, x + w - 1, y + h - 1 - k, edge);
+-  C.drawLine(x + w - 1, y + h - 1 - k, x + w - 1 - k, y + h - 1, edge); C.drawLine(x + w - 1 - k, y + h - 1, x, y + h - 1, edge);
+-  C.drawLine(x, y + h - 1, x, y + k, edge); C.drawLine(x, y + k, x + k, y, edge);
++  C.fillTriangle(x + w - 1 - k, y, x + w, y, x + w, y + k + 1, BG);
++  C.fillRect(x, y, 3, h, edge == LINE ? ACC : edge);
+ }
+-static void chip(int x, int y, const char* s, bool on, uint16_t bg = 0) {   // returns nothing; right-aligned callers pass x already moved
++static void para(int x, int y, int w, int h, int k, uint16_t c) {   // parallelogram leaning right by k px
++  C.fillTriangle(x + k, y, x + w - 1, y, x + w - 1 - k, y + h - 1, c); C.fillTriangle(x + k, y, x + w - 1 - k, y + h - 1, x, y + h - 1, c);
++}
++static void tyre(int cx, int cy, uint16_t c, uint16_t bg) { C.fillCircle(cx, cy, 6, c); C.fillCircle(cx, cy, 3, bg); }   // ring r 6, 3 px
++static void chip(int x, int y, const char* s, bool on, uint16_t bg = 0) {   // 3.45: slanted chip, white text
+   const int w = tw(s, fL) + 14;
+-  if (bg) C.fillRoundRect(x, y, w, 18, 3, bg);
+-  else if (on) C.fillRoundRect(x, y, w, 18, 3, INK);
+-  else C.drawRoundRect(x, y, w, 18, 3, LINE);
+-  text(s, x + 7, y + 9, fL, on && !bg ? BG : bg ? INK : RGB(0xc9, 0xc9, 0xcd), middle_left);
++  para(x, y, w, 18, 4, bg ? bg : on ? ACC : CHIPBG);
++  text(s, x + 7, y + 9, fL, INK, middle_left);
+ }
+ static int chipW(const char* s) { return tw(s, fL) + 14; }
+ static void button(int x, int y, int w, int h, const char* s, uint16_t bg, uint16_t fg, uint8_t id, int arg = 0, bool on = true, lgfx::VLWfont* f = nullptr) {
+-  C.fillRoundRect(x, y, w, h, 5, on ? bg : CARD2);
+-  if (!on || bg == CARD2 || bg == CARD) C.drawRoundRect(x, y, w, h, 5, LINE);
++  C.fillRect(x, y, w, h, on ? bg : CARD2);                 // 3.45: square corners
++  if (!on || bg == CARD2 || bg == CARD) C.drawRect(x, y, w, h, LINE);
+   text(s, x + w / 2, y + h / 2 + 1, f ? *f : fT, on ? fg : DIS, middle_center);
+   if (on) hit(x, y, w, h, id, arg);
+ }
+@@ -278,9 +281,12 @@
+ // ------------------------------------------------------------------ screens
+ static void statusBar(const char* title, bool back) {
+   int x = 8;
+-  C.fillRect(0, 0, W, 23, CARD); C.drawFastHLine(0, 23, W, LINE);
+-  if (back) { text("‹", 10, 11, fT, CY, middle_left); text(title, 24, 11, fM, INK, middle_left); hit(0, 0, 130, 24, H_BACK); }
+-  else { C.setFont(&fonts::Font2); C.setTextColor(CY); C.setTextDatum(middle_left); C.drawString("PANO CHECK", x, 12); char t[16]; snprintf(t, sizeof(t), "%.4s", gDevId); text(t, x + C.textWidth("PANO CHECK") + 8, 11, fL, MUTE, middle_left); }
++  C.fillRect(0, 0, W, 24, BG);                           // 3.45: chequered flag strip instead of the line
++  for (int cx2 = 0; cx2 < W; cx2 += 2) { const bool a = (cx2 / 2) & 1; C.fillRect(cx2, 20, 2, 2, a ? INK : BG); C.fillRect(cx2, 22, 2, 2, a ? BG : INK); }
++  if (back) { text("‹", 10, 10, fT, INK, middle_left); text(title, 24, 10, fM, INK, middle_left); hit(0, 0, 130, 24, H_BACK); }
++  else { C.setFont(&fonts::Font2); C.setTextDatum(middle_left); C.setTextColor(INK); C.drawString("PANO", x, 11); const int pw = C.textWidth("PANO ");
++    C.setTextColor(ACC); C.drawString("CHECK", x + pw, 11); const int cw = pw + C.textWidth("CHECK");
++    char t[16]; snprintf(t, sizeof(t), "%.4s", gDevId); text(t, x + cw + 8, 10, fL, MUTE, middle_left); }
+   // right side: app, remote, Wi-Fi, battery
+   int r = W - 8; char b[12];
+   if (gBatt >= 0) snprintf(b, sizeof(b), "%d%%", gBatt); else strcpy(b, "--%");
+@@ -304,7 +310,7 @@
+     if (ns >= 3) { const char* s = ns == 3 ? "원격" : "원격 거절"; text(s, r, 11, fL, ns == 3 ? GOOD : BAD, middle_right); const int w2 = tw(s, fL); C.fillCircle(r - w2 - 6, 11, 3, ns == 3 ? GOOD : BAD); r -= w2 + 16; }
+   }
+   if (rmt::dps::ready()) { text("DPS", r, 11, fL, ACC, middle_right); C.fillCircle(r - tw("DPS", fL) - 6, 11, 3, ACC); r -= tw("DPS", fL) + 18; }
+-  if (bleConn || usbLink) { const char* s = bleConn ? "앱" : "USB 앱"; text(s, r, 11, fL, INK, middle_right); C.fillCircle(r - tw(s, fL) - 6, 11, 3, CY); C.drawCircle(r - tw(s, fL) - 6, 11, 5, LINE); }
++  if (bleConn || usbLink) { const char* s = bleConn ? "앱" : "USB 앱"; text(s, r, 11, fL, INK, middle_right); C.fillCircle(r - tw(s, fL) - 6, 11, 3, GOOD); }
+ }
+ 
+ static void drawHome() {
+@@ -322,11 +328,11 @@
+   for (int i = 0; i < 4; ++i) {
+     const int x = 8 + (i % 2) * 156, y = 26 + (i / 2) * 106, w = 148, h = 98;
+     const bool hot = (i == 1 && rmt::running) || (i == 2 && rmt::dps::ready() && s.on);
+-    card(x, y, w, h, CARD, i == 0 ? CY2 : LINE);
+-    C.fillRect(x + 1, y + 10, 3, 26, hot ? ACC : i == 0 ? CY : LINE);
++    card(x, y, w, h, CARD, i == 0 || hot ? ACC : GREY);    // 3.45: red stripe = measure / running, grey otherwise
++    if (i > 0) tyre(x + w - 22, y + 18, i == 1 ? YEL : i == 2 ? TYRE_H : GREY, CARD);
+     text(T[i], x + 14, y + 16, fT, INK);
+     if (i == 0 && hz > 0) { char n[16]; snprintf(n, sizeof(n), "%.1f", hz); ck::seg(C, n, x + w - 30, y + h - 44, 0.72f, CY); text("Hz", x + w - 8, y + h - 12, fM, ACC, bottom_right); }
+-    else wrap(sub[i], x + 14, y + h - 40, w - 24, 17, 2, fM, i == 1 && rmt::running ? ACC : MUTE);
++    else wrap(sub[i], x + 14, y + h - 40, w - 24, 17, 2, fM, i == 1 && rmt::running ? YEL : MUTE);
+     if (i == 0 && rpl::present()) {                        // 3.32: commutator score from the ripple board
+       char cs[16]; const uint8_t sc = rpl::score(); const rpl::Res rr = rpl::get();
+       if (sc && rpl::fresh(rr, 6000)) snprintf(cs, sizeof(cs), "코뮤 %u", (unsigned)sc); else strcpy(cs, "코뮤");
+@@ -387,29 +393,30 @@
+   const bool psu = rmt::dps::ready(); const auto s = rmt::dps::get();
+   const int y2 = 142, h2 = 46;
+   for (int k = 0; k < 3; ++k) {
+-    const int x = 8 + k * 104; card(x, y2, 96, h2);
++    const int x = 8 + k * 104; card(x, y2, 96, h2, CARD, k == 0 ? YEL : k == 1 ? GOOD : PUR);   // 3.45: tyre stripes
+     text(k == 0 ? "전압" : k == 1 ? "전류" : "점수", x + 9, y2 + 6, fL, MUTE);
+     uint16_t col = psu ? INK : DIS;
+     if (k < 2 && psu && !rmt::running) hit(x, y2, 96, h2, k == 0 ? H_PV : H_PI);   // 3.33: tap = +/- set voltage / current limit
+     if (k < 2 && psu) { char u[16]; snprintf(u, sizeof(u), k == 0 ? "설정 %.2f" : "제한 %.1f", k == 0 ? s.vset : s.iset); text(u, x + 88, y2 + 6, fL, MUTE, top_right); }
+     if (k == 0) { if (psu) snprintf(t, sizeof(t), "%.2f", s.v); else strcpy(t, "-.--"); text("V", x + 88, y2 + h2 - 6, fL, MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, col, bottom_right); }
+-    else if (k == 1) { if (psu) snprintf(t, sizeof(t), "%.3f", s.i); else strcpy(t, "-.---"); text("A", x + 88, y2 + h2 - 6, fL, MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, col, bottom_right); }
++    else if (k == 1) { if (psu) snprintf(t, sizeof(t), "%.3f", s.i); else strcpy(t, "-.---"); text("A", x + 88, y2 + h2 - 6, fL, MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, psu && s.on ? PUR : col, bottom_right); }
+     else if (g <= 2) { text(g == 0 ? "좋음" : g == 1 ? "보통" : "점검", x + 88, y2 + 6, fL, g == 0 ? GOOD : g == 1 ? WARN : BAD, top_right); snprintf(t, sizeof(t), "%u", sc); text(t, x + 88, y2 + h2 - 5, fN18, INK, bottom_right); }
+     else text(g == 4 ? "재는 중" : "앱 연결 때", x + 88, y2 + h2 - 7, fL, DIS, bottom_right);
+   }
+   // dock (like the phone's 전원 / 방향 / 모드 buttons)
+   const int dy = 194, dh = 42;
+   const bool canPwr = psu && !rmt::running, canDir = !rmt::running;
+-  auto dock = [&](int x, const char* k, const char* v, bool lit, uint16_t litBg, bool on, uint8_t id, int arg) {
+-    const int w = 98;
+-    C.fillRoundRect(x, dy, w, dh, 6, lit ? litBg : CARD2); C.drawRoundRect(x, dy, w, dh, 6, lit ? litBg : LINE);
+-    text(k, x + 9, dy + 6, fL, lit ? BG : MUTE);
+-    text(v, x + w - 9, dy + dh - 6, fM, lit ? BG : on ? INK : DIS, bottom_right);
++  auto dock = [&](int x, const char* k, const char* v, bool lit, uint16_t tc, bool on, uint8_t id, int arg) {   // 3.45: F1 tyre dock
++    const int w = 98; const uint16_t bg = lit ? ACC : DOCK;
++    C.fillRect(x, dy, w, dh, bg); C.fillRect(x, dy + dh - 4, w, 4, lit ? INK : tc);
++    tyre(x + 12, dy + 13, lit ? INK : tc, bg);
++    text(k, x + 24, dy + 6, fL, lit ? INK : MUTE);
++    text(v, x + w - 9, dy + dh - 7, fM, lit ? INK : on ? INK : DIS, bottom_right);
+     if (on) hit(x, dy, w, dh, id, arg);
+   };
+   dock(8, "전원", !psu ? "연결 안 됨" : rmt::running ? "길들이기" : s.on ? "켜짐" : "꺼짐", psu && s.on, ACC, canPwr, H_POUT, 0);
+-  dock(111, "방향", gDir ? "역방향" : "정방향", gDir != 0, CY, canDir, H_PDIR, gDir ? 0 : 1);
+-  dock(214, "모드", modeName(gMode), false, CY, true, H_MODE, 0);
++  dock(111, "방향", gDir ? "역방향" : "정방향", false, TYRE_H, canDir, H_PDIR, gDir ? 0 : 1);
++  dock(214, "모드", modeName(gMode), false, YEL, true, H_MODE, 0);
+ }
+ 
+ static uint32_t armAt = 0;
+@@ -436,7 +443,7 @@
+   C.drawString(t, 16, 96); text("Hz", 21 + tw(t, fN40), 95, fM, MUTE, baseline_left);
+   float best = 0; for (int j = 0; j < rmt::histN; ++j) best = fmaxf(best, rmt::histHz[j]);
+   if (P.tgtOn) {
+-    snprintf(t, sizeof(t), "목표 %.0f Hz", P.target); text(t, 302, 64, fL, ACC, middle_right);
++    snprintf(t, sizeof(t), "목표 %.0f Hz", P.target); text(t, 302, 64, fL, PUR, middle_right);
+     const float base = best > 0 ? best : hz;
+     if (base > 0) { if (base < P.target) snprintf(t, sizeof(t), "앞으로 %.1f Hz", P.target - base); else strcpy(t, "목표 도달"); text(t, 302, 82, fL, INK, middle_right); }
+   } else { snprintf(t, sizeof(t), "%d회 반복", P.rep); text(t, 302, 64, fL, MUTE, middle_right); }
+@@ -445,7 +452,8 @@
+   if (run) { const unsigned long es = (unsigned long)((now - rmt::t0Run) / 1000u);   // 3.31: time since the run started
+     if (es >= 3600u) snprintf(t, sizeof(t), "경과 %lu:%02lu:%02lu", es / 3600u, es / 60u % 60u, es % 60u); else snprintf(t, sizeof(t), "경과 %02lu:%02lu", es / 60u, es % 60u);
+     text(t, 302, 97, fL, MUTE, middle_right); }
+-  C.fillRoundRect(16, 106, 288, 4, 2, LINE); if (prog > 0) C.fillRoundRect(16, 106, (int)(288 * prog), 4, 2, ACC);
++  { const int n = 24, gap = 2, bw = (288 - gap * (n - 1)) / n, lit = (int)lroundf(prog * n);   // 3.45: 24 blocks green -> yellow -> purple
++    for (int b = 0; b < n; ++b) C.fillRect(16 + b * (bw + gap), 105, bw, 5, b < lit ? (b < 8 ? GOOD : b < 16 ? YEL : PUR) : CARD2); }
+   // three cells
+   const long left = run && rmt::phaseEnd > now ? (long)((rmt::phaseEnd - now + 999) / 1000) : -1;
+   for (int k = 0; k < 3; ++k) {
+diff -ru build-3.44c3-src/new/tools/port_cores3.js build-3.45c3-src/new/tools/port_cores3.js
+--- build-3.44c3-src/new/tools/port_cores3.js	2026-12-21 08:00:50.546205800 +0900
++++ build-3.45c3-src/new/tools/port_cores3.js	2026-12-21 08:20:45.562424800 +0900
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.44";', 'static const char* const APP_VER  = "3.44";   // 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.45";', 'static const char* const APP_VER  = "3.45";   // 3.45 CoreS3: F1 theme screen (black/white/racing red, slanted cards, chequered status line, F1 shift lights); 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
