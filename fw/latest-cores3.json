@@ -1,9 +1,9 @@
 {
- "ver": "3.43",
- "size": 2114864,
- "sha256": "d7322cc822b1bcbc123d8bebab63900c64ba21616abc7702a78b0e54fe5851e4",
- "sig": "2HTrqOzbbL5NBtYLJJ41SvODL8NbP_VxHUHjM3h7-jf2GxooG9xb0laK3YRDIQdY5FaJxl_0KW1UPLWS3OfcjA",
+ "ver": "3.44",
+ "size": 2116144,
+ "sha256": "85ded22861b9b4547f7da8bbe575490d92274de45bbfd853e3602d3b47731d08",
+ "sig": "DR3847oxK2Q0IiCd727iwMXPuLgDo_IV19rmuNLpV5mS1urZCLWGvT3huNTwr-sFOWfM7GpyjhZJwrqhG5L-Eg",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.43.app.bin",
- "note": "CoreS3: 코뮤 화면에 마지막 결과 유지, 보드·DPS 전류 비교"
+ "bin": "fw/PanoCheck-C3-3.44.app.bin",
+ "note": "CoreS3: 설정에 시작음·대기 시계·시계 형식, 자동 꺼짐 5·10·20·30분"
 }
