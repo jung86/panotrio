@@ -1,9 +1,9 @@
 {
- "ver": "3.40",
- "size": 2111024,
- "sha256": "53ab9e9fdb7a343878efeda9a5bf8d8515f5f8cf4ed27541363c53d6870f915a",
- "sig": "A82LiYEbNC6-e4H0kMgR_rHhHoDISWL41K7WQsmgx5FZKWaMvRH9zEvovuXqiAqyqc1zVRB-MhJAqW0RZySRTg",
+ "ver": "3.41",
+ "size": 2111200,
+ "sha256": "e2202dedac5d2ac78bfbaec07cf676bf4f6668d539d90e97c652d97240f1cefb",
+ "sig": "OEQNZMLsSahmk1LfZyHguKEx-vPQXuvpdi5g1gJjaSwvh6xj8LFbuoOHQRDxYNHoJZfWBK6_DH7S4ARHa3s-wg",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.40.app.bin",
- "note": "CoreS3: 리플 보드 0점을 DPS 전류로 자동 맞춤 (출력 껐다 켤 필요 없음)"
+ "bin": "fw/PanoCheck-C3-3.41.app.bin",
+ "note": "CoreS3: 화면 방향 고정, 코뮤 측정 안 뜨던 것 고침, 정역 LED 5V 연결 가능"
 }
