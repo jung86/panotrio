@@ -1,0 +1,118 @@
+diff -ru '--exclude=pano_c3fonts.h' build-3.43c3-src/build.sh build-3.44c3-src/build.sh
+--- build-3.43c3-src/build.sh	2026-12-20 15:39:30.965987600 +0900
++++ build-3.44c3-src/build.sh	2026-12-21 08:00:45.679537200 +0900
+@@ -1,11 +1,11 @@
+ #!/bin/bash
+-# firmware 3.43 CoreS3 only: build-3.29-p2/PanoTrio (shared source) + build-3.43c3-src/new, CoreS3 via port script -> build-3.43-c3
++# firmware 3.44 CoreS3 only: build-3.29-p2/PanoTrio (shared source) + build-3.44c3-src/new, CoreS3 via port script -> build-3.44-c3
+ cd "/c/Users/Sung Hi/Documents/motorcleaner"
+-D=build-3.43-c3
++D=build-3.44-c3
+ rm -rf $D; mkdir -p $D/PanoTrio $D/tools
+ cp build-3.29-p2/PanoTrio/*.ino build-3.29-p2/PanoTrio/*.h build-3.29-p2/PanoTrio/*.c $D/PanoTrio/
+-cp build-3.43c3-src/new/PanoTrio/* $D/PanoTrio/
+-cp build-3.43c3-src/new/tools/port_cores3.js $D/tools/
++cp build-3.44c3-src/new/PanoTrio/* $D/PanoTrio/
++cp build-3.44c3-src/new/tools/port_cores3.js $D/tools/
+ node $D/tools/port_cores3.js $D/PanoTrio || exit 1
+ CLI="/c/Users/Sung Hi/AppData/Local/Programs/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe"
+ "$CLI" compile --fqbn "m5stack:esp32:m5stack_cores3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=16M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=enabled,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path $D/bp --output-dir $D/out $D/PanoTrio > $D/compile.log 2>&1; echo "EXIT $?" >> $D/compile.log
+diff -ru '--exclude=pano_c3fonts.h' build-3.43c3-src/new/PanoTrio/PanoTrio.ino build-3.44c3-src/new/PanoTrio/PanoTrio.ino
+--- build-3.43c3-src/new/PanoTrio/PanoTrio.ino	2026-12-20 15:39:30.863894800 +0900
++++ build-3.44c3-src/new/PanoTrio/PanoTrio.ino	2026-12-21 08:00:58.448831000 +0900
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.43";
++static const char* const APP_VER  = "3.44";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -1945,7 +1945,11 @@
+   }
+ }
+ // shown even before the phone sent the time ("--:--" until the app connects once)
++#if PANO_C3
++static bool clockWanted() { return gDimmed && gActivated && gClk && (usb || gClkBat); }   // 3.44 CoreS3: clock off in settings = no clock (also on USB)
++#else
+ static bool clockWanted() { return gDimmed && gActivated && (usb || (gClk && gClkBat)); }   // 3.20: charging = always the clock
++#endif
+ static void drawClock(bool first) {
+   static int lastMin = -1;
+   if (!gTimeOk) {                                        // no time yet: the stick has no clock chip
+diff -ru '--exclude=pano_c3fonts.h' build-3.43c3-src/new/PanoTrio/pano_c3ui.h build-3.44c3-src/new/PanoTrio/pano_c3ui.h
+--- build-3.43c3-src/new/PanoTrio/pano_c3ui.h	2026-12-20 15:39:30.873903900 +0900
++++ build-3.44c3-src/new/PanoTrio/pano_c3ui.h	2026-12-21 08:01:31.120045400 +0900
+@@ -177,7 +177,7 @@
+ }
+ static const char* rotName() { return rotMode == 1 ? "전원 스위치 위" : rotMode == 2 ? "전원 스위치 아래" : "자동"; }
+ 
+-enum : uint8_t { R_MODE = 1, R_RANGE, R_BRIGHT, R_DIM, R_OFF, R_WIFI, R_REMOTE, R_INFO, R_POWER, R_ROT, R_LEDT,
++enum : uint8_t { R_MODE = 1, R_RANGE, R_BRIGHT, R_DIM, R_OFF, R_WIFI, R_REMOTE, R_INFO, R_POWER, R_ROT, R_LEDT, R_CHIME, R_CLK, R_CLK12, R_CLKBAT, R_CLKBR,
+                  E_SLOT = 20, E_STAGE, E_AMP, E_CHK, E_TGTON, E_TGT, E_REP, E_REST, E_V, E_SEC, E_DIR, E_COOL, E_DEL, P_V, P_I };
+ 
+ static const char* modeName(int m) { return m == MODE_VIB ? "진동" : m == MODE_MIC ? "소리" : "진동+소리"; }
+@@ -200,6 +200,9 @@
+ // ------------------------------------------------------------------ actions
+ static void applyBright(int pct) { const int v = 10 + (pct * 245) / 100; applySetting(1, v); }
+ static int brightPct() { return (int)((gBright - 10) * 100 / 245 + 0.5f); }
++static const uint8_t kClkBr[5] = { 20, 40, 77, 153, 255 };   // 3.44: clock brightness 8/16/30/60/100 % (app default 16 % = 40)
++static int clkBrPct() { return (int)(gClkBr * 100 / 255.0f + 0.5f); }
++static bool chimeOn() { return prefs.getUChar("chime", 1) != 0; }
+ 
+ static void psuDir(int d) {                               // direction with the motor stopped first (like the app)
+   if (rmt::running) { toast("길들이기 중엔 못 바꿔요"); return; }
+@@ -233,7 +236,12 @@
+     case R_RANGE: { const PanoRange r = i == 0 ? RANGE_AUTO : i == 1 ? RANGE_WIDE : RANGE_LOW; if (r != gRange) applyRange(r); toast(r == RANGE_LOW ? "LOW: 260 Hz보다 빠르면 절반 값이 나와요" : "범위를 바꿨어요"); } break;
+     case R_BRIGHT: applyBright(i == 0 ? 20 : i == 1 ? 40 : i == 2 ? 60 : i == 3 ? 80 : 100); break;
+     case R_DIM: applySetting(6, i == 0 ? 30 : i == 1 ? 60 : i == 2 ? 300 : 0); break;
+-    case R_OFF: applySetting(7, i == 0 ? 10 : i == 1 ? 30 : i == 2 ? 60 : 0); break;
++    case R_OFF: applySetting(7, i == 0 ? 5 : i == 1 ? 10 : i == 2 ? 20 : i == 3 ? 30 : 0); break;
++    case R_CHIME: if ((i == 0) != chimeOn()) { prefs.putUChar("chime", i == 0 ? 1 : 0); toast("다시 켤 때 바뀌어요"); } break;
++    case R_CLK: applySetting(12, i == 0 ? 1 : 0); toast(i == 0 ? "대기 화면에 시간을 보여요" : "대기 화면에 시간을 안 보여요"); break;
++    case R_CLK12: applySetting(13, i == 1 ? 1 : 0); break;
++    case R_CLKBAT: applySetting(14, i == 0 ? 1 : 0); break;
++    case R_CLKBR: if (i >= 0 && i < 5) applySetting(15, kClkBr[i]); break;
+     case R_POWER: powerOffNow(); break;
+     case E_SLOT: if (i >= 0 && i < 3) { edSlot = i; edFrom(i < rmt::nPre ? rmt::presets[i] : ""); edDirty = false; scroll = 0; } break;
+     case E_STAGE: {
+@@ -641,6 +649,11 @@
+   snprintf(r, sizeof(r), "%d%%", brightPct()); row(i++, "화면 밝기", r, R_BRIGHT, 0);
+   if (gDimS) snprintf(r, sizeof(r), gDimS >= 60 ? "%u분 뒤" : "%u초 뒤", gDimS >= 60 ? gDimS / 60 : gDimS); else strcpy(r, "안 꺼짐"); row(i++, "화면 어둡게", r, R_DIM, 0);
+   if (gOffMin) snprintf(r, sizeof(r), "%u분 뒤", gOffMin); else strcpy(r, "안 꺼짐"); row(i++, "자동 꺼짐", r, R_OFF, 0);
++  row(i++, "대기 화면 시간", gClk ? "켜짐" : "꺼짐", R_CLK, 0);                       // 3.44: same prefs / SET ids as the app (12-15)
++  row(i++, "시간 표시", gClk12 ? "12시간" : "24시간", R_CLK12, 0);
++  row(i++, "배터리로도 시간", gClkBat ? "켜짐" : "꺼짐", R_CLKBAT, 0);
++  snprintf(r, sizeof(r), "%d%%", clkBrPct()); row(i++, "시간 밝기", r, R_CLKBR, 0);
++  row(i++, "시작음", chimeOn() ? "켜짐" : "꺼짐", R_CHIME, 0);
+   { const uint8_t ns = rmt::netState; if (!rmt::enabled()) strcpy(r, "폰 앱에서 설정"); else snprintf(r, sizeof(r), "%.18s · %s", rmt::ssid, ns >= 2 ? "연결됨" : "연결 중"); row(i++, "와이파이", r, 0, 0, rmt::enabled() && ns >= 2 ? GOOD : 0, false); }
+   { const uint8_t ns = rmt::netState; row(i++, "원격 길들이기", !rmt::enabled() ? "꺼짐" : ns == 3 ? "서버 연결됨" : ns == 4 ? "서버가 거절함" : "연결 중", 0, 0, ns == 3 ? GOOD : ns == 4 ? BAD : 0, false); }
+   row(i++, "폰 앱", bleConn ? "연결됨" : usbLink ? "USB로 연결됨" : "연결 안 됨", 0, 0, bleConn || usbLink ? ACC : 0, false);
+@@ -802,7 +815,13 @@
+         case R_RANGE: pickRange(); break;
+         case R_BRIGHT: { const int p = brightPct(); openPick(R_BRIGHT, 0, "화면 밝기", nullptr, 5, p < 30 ? 0 : p < 50 ? 1 : p < 70 ? 2 : p < 90 ? 3 : 4); setOpt(0, "20%", ""); setOpt(1, "40%", ""); setOpt(2, "60%", ""); setOpt(3, "80%", ""); setOpt(4, "100%", ""); } break;
+         case R_DIM: openPick(R_DIM, 0, "화면 어둡게", "안 쓰면 화면을 어둡게 해요", 4, gDimS == 30 ? 0 : gDimS == 60 ? 1 : gDimS == 300 ? 2 : gDimS == 0 ? 3 : -1); setOpt(0, "30초 뒤", ""); setOpt(1, "1분 뒤", ""); setOpt(2, "5분 뒤", ""); setOpt(3, "안 어둡게", ""); break;
+-        case R_OFF: openPick(R_OFF, 0, "자동 꺼짐", "모터를 안 재면 꺼져요 (길들이기 중엔 안 꺼짐)", 4, gOffMin == 10 ? 0 : gOffMin == 30 ? 1 : gOffMin == 60 ? 2 : gOffMin == 0 ? 3 : -1); setOpt(0, "10분 뒤", ""); setOpt(1, "30분 뒤", ""); setOpt(2, "1시간 뒤", ""); setOpt(3, "안 꺼짐", ""); break;
++        case R_OFF: openPick(R_OFF, 0, "자동 꺼짐", "모터를 안 재면 꺼져요 (길들이기 중엔 안 꺼짐)", 5, gOffMin == 5 ? 0 : gOffMin == 10 ? 1 : gOffMin == 20 ? 2 : gOffMin == 30 ? 3 : gOffMin == 0 ? 4 : -1); setOpt(0, "5분 뒤", ""); setOpt(1, "10분 뒤", ""); setOpt(2, "20분 뒤", ""); setOpt(3, "30분 뒤", ""); setOpt(4, "안 꺼짐", ""); break;
++        case R_CHIME: openPick(R_CHIME, 0, "시작음", "켤 때 나는 소리", 2, chimeOn() ? 0 : 1); setOpt(0, "켜기", ""); setOpt(1, "끄기", ""); break;
++        case R_CLK: openPick(R_CLK, 0, "대기 화면 시간", "대기 화면에 시간을 보여요", 2, gClk ? 0 : 1); setOpt(0, "켜기", ""); setOpt(1, "끄기", ""); break;
++        case R_CLK12: openPick(R_CLK12, 0, "시간 표시", nullptr, 2, gClk12 ? 1 : 0); setOpt(0, "24시간", "14:30"); setOpt(1, "12시간", "2:30 PM"); break;
++        case R_CLKBAT: openPick(R_CLKBAT, 0, "배터리로도 시간", "켜면 배터리가 더 많이 들어요", 2, gClkBat ? 0 : 1); setOpt(0, "켜기", "배터리로도 보여요"); setOpt(1, "끄기", "USB 연결 때만"); break;
++        case R_CLKBR: { int k = 0; for (int j = 1; j < 5; ++j) if (abs((int)kClkBr[j] - (int)gClkBr) < abs((int)kClkBr[k] - (int)gClkBr)) k = j; if (gClkBr != kClkBr[k]) k = -1;
++          openPick(R_CLKBR, 0, "시간 밝기", "대기 화면 시간 밝기", 5, k); setOpt(0, "8%", ""); setOpt(1, "16%", ""); setOpt(2, "30%", ""); setOpt(3, "60%", ""); setOpt(4, "100%", ""); } break;
+         case R_ROT: openPick(R_ROT, 0, "화면 방향", "자동은 세운 방향을 보고 돌려요 (길들이기 중엔 그대로)", 3, rotMode); setOpt(0, "자동", ""); setOpt(1, "전원 스위치 위", ""); setOpt(2, "전원 스위치 아래", ""); break;
+         case R_LEDT: ledTestUntil = millis() + 3000; toast("LED 3초 켜요"); break;
+         case R_POWER: openAsk(R_POWER, 0, "전원 끄기", "CoreS3를 끌까요? 켤 땐 옆 전원 버튼을 눌러요.", "끄기"); break;
+diff -ru '--exclude=pano_c3fonts.h' build-3.43c3-src/new/tools/port_cores3.js build-3.44c3-src/new/tools/port_cores3.js
+--- build-3.43c3-src/new/tools/port_cores3.js	2026-12-20 15:39:30.937962200 +0900
++++ build-3.44c3-src/new/tools/port_cores3.js	2026-12-21 08:00:50.546205800 +0900
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.43";', 'static const char* const APP_VER  = "3.43";   // 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.44";', 'static const char* const APP_VER  = "3.44";   // 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
