@@ -1,9 +1,9 @@
 {
- "ver": "3.42",
- "size": 2111808,
- "sha256": "7d650c12a6cbf2182ae45eff31cc379e163e75099f236b92ccf364e31d2e83ce",
- "sig": "S-Ary2EaEUON57ko9oP1zwFHn2fDG-xlXDBnnDTMyUotJnMZXLhcA8ahleTpOzFeg4qhlR_nzcGaDXWp3z91Rg",
+ "ver": "3.43",
+ "size": 2114864,
+ "sha256": "d7322cc822b1bcbc123d8bebab63900c64ba21616abc7702a78b0e54fe5851e4",
+ "sig": "2HTrqOzbbL5NBtYLJJ41SvODL8NbP_VxHUHjM3h7-jf2GxooG9xb0laK3YRDIQdY5FaJxl_0KW1UPLWS3OfcjA",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.42.app.bin",
- "note": "CoreS3: 화면 방향 바로잡음, 정역 LED 점검 깜빡임"
+ "bin": "fw/PanoCheck-C3-3.43.app.bin",
+ "note": "CoreS3: 코뮤 화면에 마지막 결과 유지, 보드·DPS 전류 비교"
 }
