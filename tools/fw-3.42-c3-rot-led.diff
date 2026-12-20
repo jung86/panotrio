@@ -1,0 +1,129 @@
+diff -ru build-3.41c3-src/new/PanoTrio/PanoTrio.ino build-3.42c3-src/new/PanoTrio/PanoTrio.ino
+--- build-3.41c3-src/new/PanoTrio/PanoTrio.ino	2026-12-20 14:58:28.993404700 +0900
++++ build-3.42c3-src/new/PanoTrio/PanoTrio.ino	2026-12-20 15:20:01.460493300 +0900
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.41";
++static const char* const APP_VER  = "3.42";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -2384,18 +2384,31 @@
+ // Green only: forward = on, reverse = slow blink, changing direction = fast blink. 3.3 V from a pin means the amplifier
+ // output can never go above 3.3 V (safe for the ADC pin G1); above ~3.5 A (3.36: 833 mV/A) the screen says the current is too high.
+ static const int PWR33_PIN = 17, LED_G_PIN = 18;
+-static void pwr33On() { digitalWrite(PWR33_PIN, HIGH); pinMode(PWR33_PIN, OUTPUT); gpio_set_drive_capability((gpio_num_t)PWR33_PIN, GPIO_DRIVE_CAP_3); }
++// 3.42: pinMode first. Arduino 3.x digitalWrite() on a pin that pinMode() has not claimed yet does nothing ("IO not set as
++// GPIO"), so before 3.42 G17 came up LOW at boot (ripple board unpowered during rpl::setup) until dirLedStep ran.
++static void pwr33On() { pinMode(PWR33_PIN, OUTPUT); digitalWrite(PWR33_PIN, HIGH); gpio_set_drive_capability((gpio_num_t)PWR33_PIN, GPIO_DRIVE_CAP_3); }
+ // 3.41: the "3-6V" LED (built-in resistor) barely lights between two 3.3 V pins. G18 is open-drain now (LOW = lit,
+ // HIGH = let go), so the LED common + may go to 5V (Port C red, recommended) without pushing more than 3.3 V into the pin;
+ // common + on G17 still works. G17 stays a HIGH output (INA240 VCC).
+ static void dirLedStep(uint32_t now) {
+   static bool init = false; static uint32_t at = 0; static int8_t lastG = -1;
+-  if (!init) { init = true; pwr33On(); digitalWrite(LED_G_PIN, HIGH); pinMode(LED_G_PIN, OUTPUT_OPEN_DRAIN); digitalWrite(LED_G_PIN, HIGH); }
++  static uint32_t t0 = 0, logAt = 0;
++  if (!init) { init = true; t0 = now; pwr33On(); pinMode(LED_G_PIN, OUTPUT_OPEN_DRAIN); digitalWrite(LED_G_PIN, HIGH);
++    if (Serial) Serial.printf("DIRLED init pin18 mode=OD lvl=%d pin17=%d\n", digitalRead(LED_G_PIN), digitalRead(PWR33_PIN)); }
+   if (now - at < 25) return; at = now;
++  // 3.42 check: 2 s after start the green LED blinks 3 times (0.3 s on / 0.3 s off); the settings row lights it 3 s
++  const uint32_t el = now - t0; const bool boot = el >= 2000 && el < 2000 + 1800, test = (int32_t)(c3ui::ledTestUntil - now) > 0;
++  if (boot || test) {
++    const int8_t g = test ? 1 : (((el - 2000) / 300) % 2 == 0 ? 1 : 0);
++    if (g != lastG) { lastG = g; digitalWrite(LED_G_PIN, g ? LOW : HIGH);
++      if (Serial) Serial.printf("DIRLED pin18=%s read=%d pin17=%d (%s)\n", g ? "LOW(lit)" : "HIGH(off)", digitalRead(LED_G_PIN), digitalRead(PWR33_PIN), test ? "test" : "boot"); }
++    return;
++  }
+   const bool changing = c3ui::dirTo != -1 || rmt::reqDir >= 0;
+   const bool lit = changing ? ((now / 100) & 1) : gDir == 0 ? true : ((now / 500) & 1);
+   const int8_t g = lit ? 1 : 0;
+   if (g != lastG) { lastG = g; digitalWrite(LED_G_PIN, g ? LOW : HIGH); }
++  if (Serial && now - logAt >= 10000) { logAt = now; Serial.printf("DIRLED pin18=%s read=%d pin17=%d dir=%d\n", g ? "LOW(lit)" : "HIGH(off)", digitalRead(LED_G_PIN), digitalRead(PWR33_PIN), (int)gDir); }
+ }
+ static void rmtLoop(uint32_t now) {
+   rmt::loop(now);
+diff -ru build-3.41c3-src/new/PanoTrio/pano_c3ui.h build-3.42c3-src/new/PanoTrio/pano_c3ui.h
+--- build-3.41c3-src/new/PanoTrio/pano_c3ui.h	2026-12-20 14:58:40.389258100 +0900
++++ build-3.42c3-src/new/PanoTrio/pano_c3ui.h	2026-12-20 15:19:53.196356500 +0900
+@@ -127,6 +127,7 @@
+ static void fmtTime(char* o, size_t n, unsigned s) { if (s >= 60) { if (s % 60) snprintf(o, n, "%u분 %u초", s / 60, s % 60); else snprintf(o, n, "%u분", s / 60); } else snprintf(o, n, "%u초", s); }
+ 
+ // ------------------------------------------------------------------ PSU (manual) state
++static uint32_t ledTestUntil = 0;   // 3.42: settings row "정역 LED 점검" lights the green LED for 3 s
+ static float psV = 3.0f, psI = 3.0f; static uint32_t dirAt = 0; static int dirTo = -1; static bool dirWasOn = false;
+ 
+ // ------------------------------------------------------------------ modals
+@@ -147,7 +148,7 @@
+ 
+ // row ids for settings / editor (what a tap on a row edits)
+ // ------------------------------------------------------------------ screen direction (auto from the accelerometer)
+-// rotMode 0 auto, 1 power switch at the top (rotation 2), 2 power switch at the bottom (rotation 0); prefs "c3rot2" (3.41: default 1, fixed).
++// rotMode 0 auto, 1 power switch at the top (rotation 2), 2 power switch at the bottom (rotation 0); prefs "c3rot2" (3.42: default 2, fixed).
+ // Auto: the screen's up-down axis (BMI270 Y, ROT_Y_SIGN) must lean more than 0.6 g the same way for 2.5 s; flat on a
+ // table or in a run (break-in, DPS output on) it keeps the direction it has. Unsure = rotation 0 (3.20: was 2, turned 180 at the user's request).
+ static const float ROT_Y_SIGN = 1.0f;                  // +g on Y when standing with the power switch at the bottom (rotation 0)
+@@ -169,14 +170,14 @@
+   gravX = sx / 256.0f / IMU_LSB_PER_G; gravY = sy / 256.0f / IMU_LSB_PER_G; gravZ = sz / 256.0f / IMU_LSB_PER_G;
+   if (rmt::running || (rmt::dps::ready() && rmt::dps::get().on)) { want = 255; return; }
+   const float y = gravY * ROT_Y_SIGN;
+-  const uint8_t w = (fabsf(y) > 0.6f && fabsf(y) > fabsf(gravX)) ? (y > 0 ? 2 : 0) : 255;   // 3.20: auto turned 180 degrees (user request)
++  const uint8_t w = (fabsf(y) > 0.6f && fabsf(y) > fabsf(gravX)) ? (y > 0 ? 0 : 2) : 255;   // 3.42: back to the 3.19 mapping (ROT_Y_SIGN: +g = rotation 0)
+   if (w == 255 || w == gRot) { want = 255; return; }
+   if (w != want) { want = w; since = now; return; }
+   if (now - since >= 2500) { applyRot(w); want = 255; }
+ }
+ static const char* rotName() { return rotMode == 1 ? "전원 스위치 위" : rotMode == 2 ? "전원 스위치 아래" : "자동"; }
+ 
+-enum : uint8_t { R_MODE = 1, R_RANGE, R_BRIGHT, R_DIM, R_OFF, R_WIFI, R_REMOTE, R_INFO, R_POWER, R_ROT,
++enum : uint8_t { R_MODE = 1, R_RANGE, R_BRIGHT, R_DIM, R_OFF, R_WIFI, R_REMOTE, R_INFO, R_POWER, R_ROT, R_LEDT,
+                  E_SLOT = 20, E_STAGE, E_AMP, E_CHK, E_TGTON, E_TGT, E_REP, E_REST, E_V, E_SEC, E_DIR, E_COOL, E_DEL, P_V, P_I };
+ 
+ static const char* modeName(int m) { return m == MODE_VIB ? "진동" : m == MODE_MIC ? "소리" : "진동+소리"; }
+@@ -634,6 +635,7 @@
+   row(i++, "폰 앱", bleConn ? "연결됨" : usbLink ? "USB로 연결됨" : "연결 안 됨", 0, 0, bleConn || usbLink ? ACC : 0, false);
+   snprintf(r, sizeof(r), "%s · %s", APP_VER, gDevId); row(i++, "기기 정보", r, 0, 0, 0, false);
+   row(i++, "화면 방향", rotName(), R_ROT, 0);
++  row(i++, "정역 LED 점검", "눌러서 3초 켜기", R_LEDT, 0);
+   row(i++, "전원 끄기", "", R_POWER, 0, 0, true);
+   listEnd(i);
+   C.fillRect(0, 0, W, 23, BG);
+@@ -791,6 +793,7 @@
+         case R_DIM: openPick(R_DIM, 0, "화면 어둡게", "안 쓰면 화면을 어둡게 해요", 4, gDimS == 30 ? 0 : gDimS == 60 ? 1 : gDimS == 300 ? 2 : gDimS == 0 ? 3 : -1); setOpt(0, "30초 뒤", ""); setOpt(1, "1분 뒤", ""); setOpt(2, "5분 뒤", ""); setOpt(3, "안 어둡게", ""); break;
+         case R_OFF: openPick(R_OFF, 0, "자동 꺼짐", "모터를 안 재면 꺼져요 (길들이기 중엔 안 꺼짐)", 4, gOffMin == 10 ? 0 : gOffMin == 30 ? 1 : gOffMin == 60 ? 2 : gOffMin == 0 ? 3 : -1); setOpt(0, "10분 뒤", ""); setOpt(1, "30분 뒤", ""); setOpt(2, "1시간 뒤", ""); setOpt(3, "안 꺼짐", ""); break;
+         case R_ROT: openPick(R_ROT, 0, "화면 방향", "자동은 세운 방향을 보고 돌려요 (길들이기 중엔 그대로)", 3, rotMode); setOpt(0, "자동", ""); setOpt(1, "전원 스위치 위", ""); setOpt(2, "전원 스위치 아래", ""); break;
++        case R_LEDT: ledTestUntil = millis() + 3000; toast("LED 3초 켜요"); break;
+         case R_POWER: openAsk(R_POWER, 0, "전원 끄기", "CoreS3를 끌까요? 켤 땐 옆 전원 버튼을 눌러요.", "끄기"); break;
+         case E_SLOT: if (edDirty) { toast("먼저 저장하거나 ‹ 로 버리세요"); break; } openPick(E_SLOT, 0, "편집할 프리셋", nullptr, 3, edSlot); for (int k = 0; k < 3; ++k) { char sm[80] = "비어 있음"; if (k < rmt::nPre && rmt::presets[k][0]) rmt::preSummary(rmt::presets[k], sm, sizeof(sm)); char l[8]; snprintf(l, sizeof(l), "P%d", k + 1); setOpt(k, l, sm); } break;
+         case E_STAGE: if (a == 99) { if (ed.ns < 10) { ed.st[ed.ns] = ed.ns ? ed.st[ed.ns - 1] : rmt::Stage{ 2.0f, 120, 0, 30 }; ed.ns++; edDirty = true; } } else openStage(a); break;
+@@ -852,7 +855,7 @@
+ static bool ready = false;
+ static void begin() {
+   ready = true;
+-  rotMode = prefs.getUChar("c3rot2", 1); if (rotMode > 2) rotMode = 1;   // 3.41: new key, fixed (power switch at the top) by default
++  rotMode = prefs.getUChar("c3rot2", 2); if (rotMode > 2) rotMode = 2;   // 3.42: default 2 (rotation 0 is upright on this stand; 3.41 had it upside down)
+   edSlot = 0; edFrom(rmt::nPre ? rmt::presets[0] : "");
+ }
+ // 3.20: standby clock (screen dimmed, on USB or "clock on battery"). Before 3.20 the touch screen covered it on CoreS3.
+diff -ru build-3.41c3-src/new/tools/port_cores3.js build-3.42c3-src/new/tools/port_cores3.js
+--- build-3.41c3-src/new/tools/port_cores3.js	2026-12-20 15:04:37.920284000 +0900
++++ build-3.42c3-src/new/tools/port_cores3.js	2026-12-20 15:20:01.544569900 +0900
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.41";', 'static const char* const APP_VER  = "3.41";   // 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.42";', 'static const char* const APP_VER  = "3.42";   // 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
+@@ -126,7 +126,7 @@
+ static bool gScrAll = true;
+ // 3.18: the CoreS3 panel is 320x240 at rotation 0 (landscape) and 240x320 at rotation 1 (portrait, USB-C down).
+ // C3_ROT picks it; every place below takes its size from the screen (portrait: picture, score, graph, buttons stacked).
+-#define C3_ROT 2   // 3.41: power switch at the top (new stand, user request); 3.20 had 0; the settings menu still picks another direction
++#define C3_ROT 0   // 3.42: rotation 0 is upright on the stand (3.41 had 2 = upside down); the settings menu still picks another direction
+ static int C3_W = 320, C3_H = 240;
+ static int C3_SX = 240, C3_SY = 0, C3_SW = 80, C3_SH = 135;   // score panel
+ static int C3_GX = 0, C3_GY = 137, C3_GW = 320, C3_GH = 56;   // graph

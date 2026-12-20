@@ -1,9 +1,9 @@
 {
- "ver": "3.41",
- "size": 2111200,
- "sha256": "e2202dedac5d2ac78bfbaec07cf676bf4f6668d539d90e97c652d97240f1cefb",
- "sig": "OEQNZMLsSahmk1LfZyHguKEx-vPQXuvpdi5g1gJjaSwvh6xj8LFbuoOHQRDxYNHoJZfWBK6_DH7S4ARHa3s-wg",
+ "ver": "3.42",
+ "size": 2111808,
+ "sha256": "7d650c12a6cbf2182ae45eff31cc379e163e75099f236b92ccf364e31d2e83ce",
+ "sig": "S-Ary2EaEUON57ko9oP1zwFHn2fDG-xlXDBnnDTMyUotJnMZXLhcA8ahleTpOzFeg4qhlR_nzcGaDXWp3z91Rg",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.41.app.bin",
- "note": "CoreS3: 화면 방향 고정, 코뮤 측정 안 뜨던 것 고침, 정역 LED 5V 연결 가능"
+ "bin": "fw/PanoCheck-C3-3.42.app.bin",
+ "note": "CoreS3: 화면 방향 바로잡음, 정역 LED 점검 깜빡임"
 }
