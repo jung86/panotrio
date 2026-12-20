@@ -1,0 +1,189 @@
+diff -ru build-3.42c3-src/build.sh build-3.43c3-src/build.sh
+--- build-3.42c3-src/build.sh	2026-12-20 15:17:22.898565400 +0900
++++ build-3.43c3-src/build.sh	2026-12-20 15:39:30.965987600 +0900
+@@ -1,11 +1,11 @@
+ #!/bin/bash
+-# firmware 3.42 CoreS3 only: build-3.29-p2/PanoTrio (shared source) + build-3.42c3-src/new, CoreS3 via port script -> build-3.42-c3
++# firmware 3.43 CoreS3 only: build-3.29-p2/PanoTrio (shared source) + build-3.43c3-src/new, CoreS3 via port script -> build-3.43-c3
+ cd "/c/Users/Sung Hi/Documents/motorcleaner"
+-D=build-3.42-c3
++D=build-3.43-c3
+ rm -rf $D; mkdir -p $D/PanoTrio $D/tools
+ cp build-3.29-p2/PanoTrio/*.ino build-3.29-p2/PanoTrio/*.h build-3.29-p2/PanoTrio/*.c $D/PanoTrio/
+-cp build-3.42c3-src/new/PanoTrio/* $D/PanoTrio/
+-cp build-3.42c3-src/new/tools/port_cores3.js $D/tools/
++cp build-3.43c3-src/new/PanoTrio/* $D/PanoTrio/
++cp build-3.43c3-src/new/tools/port_cores3.js $D/tools/
+ node $D/tools/port_cores3.js $D/PanoTrio || exit 1
+ CLI="/c/Users/Sung Hi/AppData/Local/Programs/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe"
+ "$CLI" compile --fqbn "m5stack:esp32:m5stack_cores3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=16M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=enabled,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path $D/bp --output-dir $D/out $D/PanoTrio > $D/compile.log 2>&1; echo "EXIT $?" >> $D/compile.log
+diff -ru build-3.42c3-src/new/PanoTrio/PanoTrio.ino build-3.43c3-src/new/PanoTrio/PanoTrio.ino
+--- build-3.42c3-src/new/PanoTrio/PanoTrio.ino	2026-12-20 15:20:01.460493300 +0900
++++ build-3.43c3-src/new/PanoTrio/PanoTrio.ino	2026-12-20 15:39:30.863894800 +0900
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.42";
++static const char* const APP_VER  = "3.43";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+diff -ru build-3.42c3-src/new/PanoTrio/pano_c3ui.h build-3.43c3-src/new/PanoTrio/pano_c3ui.h
+--- build-3.42c3-src/new/PanoTrio/pano_c3ui.h	2026-12-20 15:19:53.196356500 +0900
++++ build-3.43c3-src/new/PanoTrio/pano_c3ui.h	2026-12-20 15:39:30.873903900 +0900
+@@ -553,54 +553,65 @@
+     text("④ VCC와 GND 사이가 3.3 V인지 (테스터)", 20, 210, fL, INK, middle_left);
+     return;
+   }
+-  const bool ok = r.st == rpl::ST_OK && rpl::fresh(r, 6000);
++  const bool ok0 = r.st == rpl::ST_OK && rpl::fresh(r, 6000);
++  // 3.43: between good captures (spin-up, a weak capture, motor stopped) keep showing the last good result for 2 minutes
++  static rpl::Res L; rpl::getLast(L);
++  const bool last = !ok0 && rpl::fresh(L, 120000);
++  const rpl::Res& R = last ? L : r; const bool ok = ok0 || last;
+   // top card (3.38): the measured numbers first, the score (first-guess limits) small on the left
+   card(8, 27, 304, 66);
+   if (ok) {
+     const uint8_t g = sc >= 85 ? 0 : sc >= 65 ? 1 : 2;
+-    text("임시 점수", 16, 37, fL, MUTE, middle_left);
++    if (last) { snprintf(t, sizeof(t), "%lu초 전", (unsigned long)((millis() - L.at) / 1000)); text(t, 16, 37, fL, WARN, middle_left); }
++    else text("임시 점수", 16, 37, fL, MUTE, middle_left);
+     snprintf(t, sizeof(t), "%u", (unsigned)sc); text(t, 16, 62, fN30, INK, middle_left);
+     text(g == 0 ? "좋음" : g == 1 ? "보통" : "점검", 16, 85, fL, g == 0 ? GOOD : g == 1 ? WARN : BAD, middle_left);
+     const char* why = "6칸 고르고 튐 없음";
+     char wb[48];
+-    if (r.worst == rpl::W_LOW) { snprintf(wb, sizeof(wb), "%u번 칸이 낮아요 (%d%%)", r.lowIdx + 1, (int)lroundf(r.low * 100)); why = wb; }
+-    else if (r.worst == rpl::W_EVEN) { why = "칸 높이가 고르지 않아요"; }
+-    else if (r.worst == rpl::W_SPIKE) {
+-      int mt = 0; for (int k = 1; k < rpl::TEETH; ++k) if (r.spk[k] > r.spk[mt]) mt = k;
++    if (R.worst == rpl::W_LOW) { snprintf(wb, sizeof(wb), "%u번 칸이 낮아요 (%d%%)", R.lowIdx + 1, (int)lroundf(R.low * 100)); why = wb; }
++    else if (R.worst == rpl::W_EVEN) { why = "칸 높이가 고르지 않아요"; }
++    else if (R.worst == rpl::W_SPIKE) {
++      int mt = 0; for (int k = 1; k < rpl::TEETH; ++k) if (R.spk[k] > R.spk[mt]) mt = k;
+       snprintf(wb, sizeof(wb), "튐이 %d번 칸에 많아요", mt + 1); why = wb;
+     }
+-    else if (r.worst == rpl::W_NOISE) { why = "바퀴마다 파형이 흔들려요"; }
+-    text(why, 84, 39, fM, r.worst == rpl::W_NONE ? GOOD : WARN, middle_left);
+-    snprintf(t, sizeof(t), "전류 %.2f A · 리플 %.0f mA (%.1f%%)", r.iA, r.ppMa, r.ripPct); text(t, 84, 56, fL, INK, middle_left);
+-    snprintf(t, sizeof(t), "톱니 %.0f mA · 높이 차이 %.0f mA (±%.1f%%)", r.hmMa, r.dMa, r.cv * 100); text(t, 84, 71, fL, INK, middle_left);
+-    snprintf(t, sizeof(t), "튐 %u번 / %u바퀴 · 흔들림 %.0f%%", (unsigned)r.spkN, (unsigned)r.turns, r.nr * 100); text(t, 84, 85, fL, INK, middle_left);
++    else if (R.worst == rpl::W_NOISE) { why = "바퀴마다 파형이 흔들려요"; }
++    text(why, 84, 39, fM, R.worst == rpl::W_NONE ? GOOD : WARN, middle_left);
++    snprintf(t, sizeof(t), "전류 %.2f A · 리플 %.0f mA (%.1f%%)", R.iA, R.ppMa, R.ripPct); text(t, 84, 56, fL, INK, middle_left);
++    snprintf(t, sizeof(t), "톱니 %.0f mA · 높이 차이 %.0f mA (±%.1f%%)", R.hmMa, R.dMa, R.cv * 100); text(t, 84, 71, fL, INK, middle_left);
++    snprintf(t, sizeof(t), "튐 %u번 / %u바퀴 · 흔들림 %.0f%%", (unsigned)R.spkN, (unsigned)R.turns, R.nr * 100); text(t, 84, 85, fL, INK, middle_left);
+   } else {
+     const char* m = "재는 중이에요";
+-    if (r.st == rpl::ST_STOP) m = "모터를 돌리면 재요";
+-    else if (r.st == rpl::ST_WEAK) m = "리플이 약하거나 속도가 바뀌는 중";
+-    else if (r.st == rpl::ST_CLIP) m = "전류가 너무 커요 (3.5 A 넘음)";
++    if (R.st == rpl::ST_STOP) m = "모터를 돌리면 재요";
++    else if (R.st == rpl::ST_WEAK) m = "리플이 약하거나 속도가 바뀌는 중";
++    else if (R.st == rpl::ST_CLIP) m = "전류가 너무 커요 (3.5 A 넘음)";
+     text("--", 20, 60, fN40, DIS, middle_left);
+     text(m, 92, 50, fM, MUTE, middle_left);
+-    if (r.at) { snprintf(t, sizeof(t), "전류 %.2f A", r.iA); text(t, 92, 72, fL, MUTE, middle_left); }
++    if (R.at) {
++      if (rmt::dps::ready() && rmt::dps::get().on) {         // 3.43: shunt vs DPS current, so a board that sees no current shows itself
++        const float di = rmt::dps::get().i;
++        snprintf(t, sizeof(t), "보드 %.2f A · DPS %.2f A", R.iA, di); text(t, 92, 72, fL, MUTE, middle_left);
++        if (di >= 0.2f && R.iA < di * 0.4f) text("보드에 전류가 안 보여요: G17 전원·선 확인", 92, 88, fL, WARN, middle_left);
++      } else { snprintf(t, sizeof(t), "전류 %.2f A", R.iA); text(t, 92, 72, fL, MUTE, middle_left); }
++    }
+   }
+   // scope: two turns
+   const int sx = 8, sy = 97, sw2 = 304, sh = 86;
+   card(sx, sy, sw2, sh);
+   const int px = sx + 6, pw = sw2 - 12, py = sy + 6, ph = sh - 18;
+-  if (ok && r.rawN > 8) {
++  if (ok && R.rawN > 8) {
+     int lo = 32767, hi = -32768;
+-    for (int c = 0; c < r.rawN; ++c) { lo = std::min(lo, (int)r.rawLo[c]); hi = std::max(hi, (int)r.rawHi[c]); }
+-    for (int b = 0; b < rpl::BINS; ++b) { lo = std::min(lo, (int)r.wave[b]); hi = std::max(hi, (int)r.wave[b]); }
++    for (int c = 0; c < R.rawN; ++c) { lo = std::min(lo, (int)R.rawLo[c]); hi = std::max(hi, (int)R.rawHi[c]); }
++    for (int b = 0; b < rpl::BINS; ++b) { lo = std::min(lo, (int)R.wave[b]); hi = std::max(hi, (int)R.wave[b]); }
+     if (hi - lo < 20) { const int m = (hi + lo) / 2; lo = m - 10; hi = m + 10; }
+     auto Y = [&](float v) { return py + ph - 1 - (int)lroundf((v - lo) * (ph - 1) / (float)(hi - lo)); };
+     for (int k = 0; k <= 2 * rpl::TEETH; ++k) {           // tooth borders (dotted), turn borders brighter
+       const int x = px + k * (pw - 1) / (2 * rpl::TEETH);
+       for (int y = py; y < py + ph; y += 3) C.drawPixel(x, y, k % rpl::TEETH ? LINE : CY2);
+     }
+-    for (int c = 0; c < r.rawN; ++c) { const int x = px + c * (pw - 1) / (r.rawN - 1); C.drawFastVLine(x, Y(r.rawHi[c]), std::max(1, Y(r.rawLo[c]) - Y(r.rawHi[c]) + 1), CY2); }
++    for (int c = 0; c < R.rawN; ++c) { const int x = px + c * (pw - 1) / (R.rawN - 1); C.drawFastVLine(x, Y(R.rawHi[c]), std::max(1, Y(R.rawLo[c]) - Y(R.rawHi[c]) + 1), CY2); }
+     int lx = -1, ly = 0;
+     for (int q = 0; q <= 2 * rpl::BINS; ++q) {             // average turn, twice
+-      const float v = r.wave[q % rpl::BINS]; const int x = px + q * (pw - 1) / (2 * rpl::BINS), y = Y(v);
++      const float v = R.wave[q % rpl::BINS]; const int x = px + q * (pw - 1) / (2 * rpl::BINS), y = Y(v);
+       if (lx >= 0) { C.drawLine(lx, ly, x, y, CY); C.drawLine(lx, ly + 1, x, y + 1, CY); }
+       lx = x; ly = y;
+     }
+@@ -613,13 +624,13 @@
+     const int x = 8 + k * 51;
+     card(x, by, bw, bh, CARD);
+     if (!ok) { snprintf(t, sizeof(t), "%d", k + 1); text(t, x + bw / 2, by + bh / 2, fM, DIS, middle_center); continue; }
+-    const float v = r.teeth[k]; const uint16_t col = v >= 0.9f ? GOOD : v >= 0.8f ? WARN : BAD;
++    const float v = R.teeth[k]; const uint16_t col = v >= 0.9f ? GOOD : v >= 0.8f ? WARN : BAD;
+     const int full = bh - 22; const int hgt = std::max(2, std::min(full, (int)lroundf(full * v / 1.3f)));
+     C.fillRect(x + 6, by + 4 + full - hgt, 10, hgt, col);
+     C.drawFastHLine(x + 4, by + 4 + full - (int)lroundf(full / 1.3f), 14, MUTE);   // 100% mark
+     snprintf(t, sizeof(t), "%d", k + 1); text(t, x + 30, by + 13, fM, INK, middle_center);
+-    snprintf(t, sizeof(t), "%.0fmA", r.hMa[k]); text(t, x + bw / 2, by + bh - 8, fL, col, middle_center);   // 3.38: measured height (bar = vs. average)
+-    if (r.spk[k]) { snprintf(t, sizeof(t), "튐%u", (unsigned)std::min<unsigned>(r.spk[k], 99)); text(t, x + 30, by + 28, fL, BAD, middle_center); }
++    snprintf(t, sizeof(t), "%.0fmA", R.hMa[k]); text(t, x + bw / 2, by + bh - 8, fL, col, middle_center);   // 3.38: measured height (bar = vs. average)
++    if (R.spk[k]) { snprintf(t, sizeof(t), "튐%u", (unsigned)std::min<unsigned>(R.spk[k], 99)); text(t, x + 30, by + 28, fL, BAD, middle_center); }
+   }
+ }
+ 
+diff -ru build-3.42c3-src/new/PanoTrio/pano_ripple.h build-3.43c3-src/new/PanoTrio/pano_ripple.h
+--- build-3.42c3-src/new/PanoTrio/pano_ripple.h	2026-12-20 15:17:22.864535100 +0900
++++ build-3.43c3-src/new/PanoTrio/pano_ripple.h	2026-12-20 15:39:30.882912100 +0900
+@@ -258,7 +258,7 @@
+ static float offMv = 0; static bool offOk = false;       // amplifier output at 0 A (learned while the motor stands)
+ static uint8_t offSrc = 0;                               // 3.40: 0 none, 1 output off / standing (exact), 2 matched to the DPS current while running
+ static float gainMv = MV_PER_A; static uint8_t gainN = 0; // 3.40: mV per A, refined from the DPS current once the zero is exact
+-static Res pub; static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
++static Res pub, lastOk; static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+ static uint8_t hist[3] = { 0 }; static uint8_t histN = 0;
+ static uint8_t smoothScore = 0;
+ static volatile bool dumpRaw = false;
+@@ -268,6 +268,9 @@
+ static volatile float probeDn = -1, probeUp = -1; static volatile uint32_t probeN = 0;   // 3.39: last probe (mV at G1 with pull-down / pull-up)
+ static bool isFailed() { return failed; }
+ static Res get() { Res r; portENTER_CRITICAL(&mux); r = pub; portEXIT_CRITICAL(&mux); return r; }
++static void getLast(Res& r) { portENTER_CRITICAL(&mux); r = lastOk; portEXIT_CRITICAL(&mux); }   // 3.43: last good result (the screen keeps it)
++static uint8_t zeroSrc() { return offSrc; }
++
+ static bool fresh(const Res& r, uint32_t ms = 3000) { return r.at && millis() - r.at < ms; }
+ static uint8_t score() { return smoothScore; }
+ 
+@@ -323,7 +326,7 @@
+   probeDn = a ? vd : -1; probeUp = b ? vu : -1; probeN++;   // 3.39: shown on the 코뮤 screen when no board is found
+   return a && b && (vu - vd) < 400.0f;
+ }
+-static void publish(const Res& r) { portENTER_CRITICAL(&mux); pub = r; portEXIT_CRITICAL(&mux); }
++static void publish(const Res& r) { portENTER_CRITICAL(&mux); pub = r; if (r.st == ST_OK) lastOk = r; portEXIT_CRITICAL(&mux); }
+ 
+ static void task(void*) {
+   static Res r;
+@@ -355,7 +358,7 @@
+       for (int i = 0; i < N; i += 4) s2 += (cap[i] - m) * (cap[i] - m); const float sd = sqrtf(s2 / (N / 4));
+       bool idle = false;                                   // DPS output off = no current for sure (also a mid-supply REF board)
+       bool flowing = false;                                // 3.41: DPS on and current flows: never learn the zero from "quiet"
+-      if (rmt::dps::ready()) { const auto d0 = rmt::dps::get(); idle = !d0.on; flowing = d0.on && d0.i >= 0.03f && millis() - d0.t < 1500; }
++      if (rmt::dps::ready()) { const auto d0 = rmt::dps::get(); idle = !d0.on; flowing = d0.on; }   // 3.43: output on = never "quiet" (a late DPS poll let it learn a running current as 0 A)
+       // 3.41: a running mini motor under ~0.45 A (REF=GND board, 833 mV/A) is also m < 400 && sd < 12: that rule taught the
+       // running current as the zero, the current read ~0 A and 코뮤 never showed (stopped). Quiet rule only without current.
+       if ((idle && m < 2000 && sd < 25) || (!flowing && m < 400 && sd < 12)) {
+diff -ru build-3.42c3-src/new/tools/port_cores3.js build-3.43c3-src/new/tools/port_cores3.js
+--- build-3.42c3-src/new/tools/port_cores3.js	2026-12-20 15:20:01.544569900 +0900
++++ build-3.43c3-src/new/tools/port_cores3.js	2026-12-20 15:39:30.937962200 +0900
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.42";', 'static const char* const APP_VER  = "3.42";   // 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.43";', 'static const char* const APP_VER  = "3.43";   // 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
