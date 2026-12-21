@@ -1,9 +1,9 @@
 {
- "ver": "3.45",
- "size": 2116144,
- "sha256": "f9eb9fb8bca38745f52162420a02df39130142766e731bc18922ad519423ab81",
- "sig": "WuQ9QZQcwHBnxInoCnSnYPzQSBqCIwuSHAvUjRlrMlTVhvoBF4nmZVV_DmxZpTaV7mJAA3tY00pAC3bPKtJkgQ",
+ "ver": "3.46",
+ "size": 2119520,
+ "sha256": "4a9339d90d2d1ce62104c8f75e97e900c77a5554d6e50e1c6b4ece69ccf731d8",
+ "sig": "ArsFHaE81jjRFd06AUdI8WkOWdN-6QEP8MPnbeDAcbrapLY7mEj7bJIbsO61QgaPUhQ5exEmI0S3snCFyw1RYw",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.45.app.bin",
- "note": "CoreS3: F1 테마 화면 (검정·흰색·레이싱 레드, F1 불빛 줄)"
+ "bin": "fw/PanoCheck-C3-3.46.app.bin",
+ "note": "CoreS3: 화면 테마 고르기 (F1 / 콕핏), 앱과 맞춤"
 }
