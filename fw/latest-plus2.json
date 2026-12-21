@@ -1,9 +1,9 @@
 {
- "ver": "3.29",
- "size": 1484528,
- "sha256": "22d21a1b0308b3fb20d5e0b03449653bb5d78450434185cb929cb6a70a58d101",
- "sig": "bEILo_HaChR2xkrmZ1QVtF-r1QsCyO7UUVqyylXwO2D_wcyC_rvxSmU83s_5ILFOwqEdeYC-U2btQ0_0gc1LVQ",
+ "ver": "3.47",
+ "size": 1488240,
+ "sha256": "55650ba205e0befd1f18b502ce763f4aee8dab588e9e119b73396d08ecc5a5b3",
+ "sig": "8VjKDeC7A5cDQQE2YVPYJKw0c_C8_sgnVwpf0iOWSvHgJ2LU7G6krpyjFzwBi36TSjlzWnWAG0dn4HMRO14GwQ",
  "min": "3.13",
- "bin": "fw/PanoCheck-P2-3.29.app.bin",
- "note": "기울기에 따라 화면 자동 회전 · B 길게 누르면 자동/고정"
+ "bin": "fw/PanoCheck-P2-3.47.app.bin",
+ "note": "화면 테마 4가지 (콕핏 · F1 · WRC · 포뮬러E), 폰 앱에서 고르면 기계도 따라가요"
 }

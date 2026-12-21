@@ -1,0 +1,435 @@
+diff --git base346/PanoTrio/PanoTrio.ino new/PanoTrio/PanoTrio.ino
+index 05e075f..5a6ac65 100644
+--- base346/PanoTrio/PanoTrio.ino
++++ new/PanoTrio/PanoTrio.ino
+@@ -46,7 +46,7 @@ class BLECharacteristic;   // forward decl for the auto-generated prototype of l
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.46";
++static const char* const APP_VER  = "3.47";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -134,6 +134,9 @@ static bool     gRelayHigh = true;                       // true: relay on with
+ #else
+ #define PANO_BTN 1
+ #endif
++#ifndef PANO_C3
++#define PANO_C3 0                                         // the CoreS3 port script defines it; plain stick builds do not
++#endif
+ static const bool BTN_ONE_RELAY = (PANO_BTN == 1) || PANO_C3;   // relay driven from RELAY_PIN_A only (3.35 CoreS3: G1 is the ripple input now)
+ static const int BTN_PIN = PANO_P2 ? 33 : 10;            // PANO_BTN 1
+ static const int BTN_DIR_PIN = 9, BTN_PWR_PIN = 8;       // PANO_BTN 2 (CoreS3 Port B)
+@@ -591,42 +594,65 @@ static uint16_t liveKey() { return liveScoreOn() ? (uint16_t)((gLiveG << 8) | gL
+ // The whole 240x135 screen is drawn off-screen (bigCanvas, PSRAM) and pushed at once: no flicker.
+ namespace ck {
+ static constexpr uint16_t C565(uint32_t c) { return (uint16_t)((((c >> 16) & 0xF8) << 8) | (((c >> 8) & 0xFC) << 3) | ((c & 0xFF) >> 3)); }
+-#if defined(ARDUINO_M5STACK_CORES3)
+-// 3.46 CoreS3: the user picks the theme (prefs "theme": 1 F1 = 3.45 look, 0 cockpit = 3.44 look); the sticks keep the cockpit tones below
+-static uint8_t gTheme = 1;
+-static uint16_t BG = C565(0x0b0b0d), PANEL = C565(0x16161b), LINE = C565(0x2e2e36), CY = C565(0xffffff),
+-                OR = C565(0xe8112d), INK = C565(0xffffff), MUTE = C565(0x8e8e98), RD = C565(0xe8112d),
+-                GOOD = C565(0x19d36b), WARN = C565(0xffd21f), GHOST = C565(0x16161b), TRACK = C565(0x202027),
+-                REDZ = C565(0x5a1418), OFFL = C565(0x1c1c22), DARKL = C565(0x4a4a52), BLU = C565(0x3d7bff), ROAD = C565(0x1c1c22);
++// 3.46 CoreS3: the user picks the theme (prefs "theme"); 3.47: all three devices, 4 themes, same codes as the app:
++// 0 cockpit (3.22 stick / 3.44 CoreS3 look), 1 F1 (3.45), 2 WRC (rally blue / yellow / orange), 3 Formula E (black / electric blue / cyan / pink).
++// Default: CoreS3 1 (F1), sticks 0 (cockpit) until the phone sends a theme ('Y' + 1 byte).
++static const uint8_t THEMES = 4;
++static uint8_t gTheme = 0;
++static uint16_t BG = C565(0x04060a), PANEL = C565(0x0b1118), LINE = C565(0x17324a), CY = C565(0x18f0ff),
++                OR = C565(0xff7a1a), INK = C565(0xe6f6ff), MUTE = C565(0x7d97ab), RD = C565(0xff2d2d),
++                GOOD = C565(0x46e07a), WARN = C565(0xffd43b), GHOST = C565(0x0b1a24), TRACK = C565(0x12263a),
++                REDZ = C565(0x5a1418), OFFL = C565(0x0f1d28), DARKL = C565(0x3b4f60), BLU = C565(0x3d7bff), ROAD = C565(0x0d2533),
++                HIL = C565(0x18f0ff),                                   // 3.47: title accent ("CHECK", UPDATING)
++                SL1 = C565(0x18f0ff), SL2 = C565(0xff7a1a), SL3 = C565(0xff2d2d);   // 3.47: shift light colours
++static float SLA = 0.55f, SLB = 0.85f;                   // 3.47: where the 2nd / 3rd shift light colour starts
+ static void applyTheme(uint8_t t) {
+-  gTheme = t ? 1 : 0;
+-  if (gTheme) { BG = C565(0x0b0b0d); PANEL = C565(0x16161b); LINE = C565(0x2e2e36); CY = C565(0xffffff); OR = C565(0xe8112d); INK = C565(0xffffff);
++  gTheme = t < THEMES ? t : 0;
++  switch (gTheme) {
++  case 1:                                                // F1 (3.45 CoreS3)
++    BG = C565(0x0b0b0d); PANEL = C565(0x16161b); LINE = C565(0x2e2e36); CY = C565(0xffffff); OR = C565(0xe8112d); INK = C565(0xffffff);
+     MUTE = C565(0x8e8e98); RD = C565(0xe8112d); GOOD = C565(0x19d36b); WARN = C565(0xffd21f); GHOST = C565(0x16161b); TRACK = C565(0x202027);
+-    REDZ = C565(0x5a1418); OFFL = C565(0x1c1c22); DARKL = C565(0x4a4a52); BLU = C565(0x3d7bff); ROAD = C565(0x1c1c22); }
+-  else { BG = C565(0x04060a); PANEL = C565(0x0b1118); LINE = C565(0x17324a); CY = C565(0x18f0ff); OR = C565(0xff7a1a); INK = C565(0xe6f6ff);
++    REDZ = C565(0x5a1418); OFFL = C565(0x1c1c22); DARKL = C565(0x4a4a52); BLU = C565(0x3d7bff); ROAD = C565(0x1c1c22);
++    HIL = RD; SL1 = GOOD; SL2 = RD; SL3 = BLU; SLA = 0.4f; SLB = 0.75f; break;
++  case 2:                                                // WRC: deep rally blue, yellow, orange
++    BG = C565(0x06142e); PANEL = C565(0x0f2b63); LINE = C565(0x21407c); CY = C565(0xffffff); OR = C565(0xffc915); INK = C565(0xffffff);
++    MUTE = C565(0x9db1d8); RD = C565(0xff3b30); GOOD = C565(0x2fd27a); WARN = C565(0xffc915); GHOST = C565(0x0f2b63); TRACK = C565(0x21407c);
++    REDZ = C565(0x5a1418); OFFL = C565(0x0d2350); DARKL = C565(0x4a5f8a); BLU = C565(0x3d7bff); ROAD = C565(0x133070);
++    HIL = C565(0xffc915); SL1 = C565(0xffc915); SL2 = C565(0xff6b1a); SL3 = C565(0xffffff); SLA = 0.55f; SLB = 0.85f; break;
++  case 3:                                                // Formula E: black, electric blue, cyan, pink
++    BG = C565(0x04060c); PANEL = C565(0x0d1324); LINE = C565(0x16203a); CY = C565(0xffffff); OR = C565(0x00d4ff); INK = C565(0xffffff);
++    MUTE = C565(0x8590ad); RD = C565(0xff2e9a); GOOD = C565(0x3cf0a0); WARN = C565(0xffd43b); GHOST = C565(0x0d1324); TRACK = C565(0x16203a);
++    REDZ = C565(0x5a1438); OFFL = C565(0x101830); DARKL = C565(0x3a4560); BLU = C565(0x2a6bff); ROAD = C565(0x101a36);
++    HIL = C565(0x00d4ff); SL1 = C565(0x2a6bff); SL2 = C565(0x00d4ff); SL3 = C565(0xff2e9a); SLA = 0.5f; SLB = 0.85f; break;
++  default:                                               // cockpit (3.20 / 3.22)
++    BG = C565(0x04060a); PANEL = C565(0x0b1118); LINE = C565(0x17324a); CY = C565(0x18f0ff); OR = C565(0xff7a1a); INK = C565(0xe6f6ff);
+     MUTE = C565(0x7d97ab); RD = C565(0xff2d2d); GOOD = C565(0x46e07a); WARN = C565(0xffd43b); GHOST = C565(0x0b1a24); TRACK = C565(0x12263a);
+-    REDZ = C565(0x5a1418); OFFL = C565(0x0f1d28); DARKL = C565(0x3b4f60); BLU = C565(0x3d7bff); ROAD = C565(0x0d2533); }
++    REDZ = C565(0x5a1418); OFFL = C565(0x0f1d28); DARKL = C565(0x3b4f60); BLU = C565(0x3d7bff); ROAD = C565(0x0d2533);
++    HIL = CY; SL1 = CY; SL2 = OR; SL3 = RD; SLA = 0.55f; SLB = 0.85f; break;
++  }
+ }
+-#else
+-static const uint8_t gTheme = 0;
+-static const uint16_t BG = C565(0x04060a), PANEL = C565(0x0b1118), LINE = C565(0x17324a), CY = C565(0x18f0ff),
+-                      OR = C565(0xff7a1a), INK = C565(0xe6f6ff), MUTE = C565(0x7d97ab), RD = C565(0xff2d2d),
+-                      GOOD = C565(0x46e07a), WARN = C565(0xffd43b), GHOST = C565(0x0b1a24), TRACK = C565(0x12263a),
+-                      REDZ = C565(0x5a1418), OFFL = C565(0x0f1d28), DARKL = C565(0x3b4f60);
+-#endif
+-// shift lights: n blocks, the first 55 % cyan, then orange, the last 15 % red
++// shift lights: n blocks in three colours (cockpit: the first 55 % cyan, then orange, the last 15 % red)
+ static void shift(LovyanGFX& g, int x, int y, int w, int h, int n, int lit, int gap = 2) {
+   const int sw = (w - gap * (n - 1)) / n;
+   for (int i = 0; i < n; ++i) {
+-#if defined(ARDUINO_M5STACK_CORES3)
+-    const float z = (float)i / n; const uint16_t c = gTheme ? (z < 0.4f ? GOOD : z < 0.75f ? RD : BLU)   // 3.45 CoreS3: F1 wheel lights
+-                                                         : (z < 0.55f ? CY : z < 0.85f ? OR : RD);   // 3.46: cockpit theme
+-#else
+-    const float z = (float)i / n; const uint16_t c = z < 0.55f ? CY : z < 0.85f ? OR : RD;
+-#endif
++    const float z = (float)i / n; const uint16_t c = z < SLA ? SL1 : z < SLB ? SL2 : SL3;   // 3.47: colours from the theme
+     g.fillRect(x + i * (sw + gap), y, sw, h, i < lit ? c : OFFL);
+   }
+ }
++// 3.47: separator line; Formula E: blue / cyan / pink thirds
++static void sepLine(LovyanGFX& g, int x, int y, int w, uint16_t col) {
++  if (gTheme != 3) { g.drawFastHLine(x, y, w, col); return; }
++  const int a = w / 3; g.drawFastHLine(x, y, a, SL1); g.drawFastHLine(x + a, y, a, SL2); g.drawFastHLine(x + 2 * a, y, w - 2 * a, SL3);
++}
++// 3.47 WRC: three small slanted bars (yellow / orange / white) ending at xr, h px high
++static void wrcStripe(LovyanGFX& g, int xr, int y, int h) {
++  static const uint32_t c[3] = { 0xffc915, 0xff6b1a, 0xffffff };
++  const int bw = 5, k = h / 2, step = bw + 2;
++  for (int i = 0; i < 3; ++i) {
++    const int x = xr - (3 - i) * step - k; const uint16_t cc = C565(c[i]);
++    g.fillTriangle(x + k, y, x + k + bw, y, x + bw, y + h - 1, cc); g.fillTriangle(x + k, y, x + bw, y + h - 1, x, y + h - 1, cc);
++  }
++}
+ // status lamp: dot + small label; returns the next x
+ static int lamp(LovyanGFX& g, int x, int y, const char* label, bool on, uint16_t col) {
+   g.fillCircle(x + 3, y + 3, 3, on ? col : OFFL);
+@@ -637,7 +663,7 @@ static int lamp(LovyanGFX& g, int x, int y, const char* label, bool on, uint16_t
+ }
+ static void batt(LovyanGFX& g, int x, int y, int pct) {
+   g.drawRect(x, y, 15, 8, MUTE); g.fillRect(x + 15, y + 2, 2, 4, MUTE);
+-  if (pct >= 0) g.fillRect(x + 2, y + 2, (11 * (pct > 100 ? 100 : pct)) / 100, 4, pct > 20 ? CY : RD);
++  if (pct >= 0) g.fillRect(x + 2, y + 2, (11 * (pct > 100 ? 100 : pct)) / 100, 4, pct > 20 ? (gTheme == 3 ? GOOD : CY) : RD);   // 3.47 FE: green battery
+ }
+ // panel with one cut corner (top left / bottom right)
+ static void panel(LovyanGFX& g, int x, int y, int w, int h, uint16_t stroke, int k = 3) {
+@@ -691,11 +717,7 @@ static void bootDraw(LovyanGFX& g, int W, int H, float f, int prog) {
+   const bool bigScr = W >= 300;
+   g.fillScreen(BG);
+   const int vx = W / 2, vy = H * 0.46f;                  // road lines to the horizon
+-#if defined(ARDUINO_M5STACK_CORES3)
+-  const uint16_t road = ROAD;                            // 3.46: follows the theme
+-#else
+-  const uint16_t road = C565(0x0d2533);
+-#endif
++  const uint16_t road = ROAD;                            // 3.46 CoreS3, 3.47 all: follows the theme
+   for (int i = -8; i <= 8; ++i) g.drawLine(vx, vy, vx + i * (bigScr ? 50 : 40), H, road);
+   for (float y = vy + 8, k = bigScr ? 3 : 2; y < H; y += k, k *= 1.45f) g.drawFastHLine(0, (int)y, W, road);
+   const int cx = W / 2;
+@@ -705,9 +727,9 @@ static void bootDraw(LovyanGFX& g, int W, int H, float f, int prog) {
+   g.fillRect(0, ty - (bigScr ? 18 : 13), W, bigScr ? 36 : 26, BG);
+   const int tx = cx - g.textWidth("PANO CHECK") / 2;
+   g.setTextColor(INK); g.drawString("PANO", tx, ty);
+-  g.setTextColor(PANO_C3 && gTheme ? RD : CY); g.drawString("CHECK", tx + g.textWidth("PANO "), ty);   // 3.45 CoreS3: red
++  g.setTextColor(HIL); g.drawString("CHECK", tx + g.textWidth("PANO "), ty);   // 3.45 CoreS3: red
+   g.setTextDatum(middle_center);
+-  g.drawFastHLine(cx - (bigScr ? 70 : 50), ty + (bigScr ? 19 : 14), bigScr ? 140 : 100, PANO_C3 && gTheme ? RD : CY);
++  g.drawFastHLine(cx - (bigScr ? 70 : 50), ty + (bigScr ? 19 : 14), bigScr ? 140 : 100, HIL);
+   g.setFont(bigScr ? (const lgfx::IFont*)&fonts::Font2 : (const lgfx::IFont*)&fonts::Font0); g.setTextColor(OR);
+   g.drawString("ENGINE START", cx, ty + (bigScr ? 32 : 22));
+   const int n = bigScr ? 24 : 20, bw = bigScr ? 260 : 200;   // rev lights: up and back down while the sound plays
+@@ -810,12 +832,13 @@ static void drawScreen() {
+   // ---- header: mode box, range (or the live score), lamps, battery
+   const bool lowWarn = gRange == RANGE_LOW && !winOn();
+   const uint16_t modeCol = lowWarn ? RD : (gMode == MODE_VIB) ? OR : CY;
+-  g.fillRect(0, 0, 240, 18, PANEL); g.drawFastHLine(0, 18, 240, LINE);   // 3.20b: bigger header text (Font2), filled mode box
++  g.fillRect(0, 0, 240, 18, PANEL); sepLine(g, 0, 18, 240, LINE);   // 3.47: FE blue/cyan/pink line; 3.20b: bigger header text (Font2), filled mode box
+   {
+     const char* mn = lowWarn ? (gMode == MODE_VIB ? "VIB LOW" : gMode == MODE_MIC ? "MIC LOW" : "V+M LOW") : (gMode == MODE_BOTH ? "V+M" : kModeNames[gMode]);
+     g.setFont(&fonts::Font2); const int w = g.textWidth(mn) + 10;
+-    g.fillRect(1, 1, w, 16, modeCol);
+-    g.setTextDatum(top_left); g.setTextColor(lowWarn ? INK : BG); g.drawString(mn, 6, 1);
++    const bool outl = gTheme == 3 && !lowWarn;          // 3.47 Formula E: rounded box outlined in its colour
++    if (outl) g.drawRoundRect(1, 1, w, 16, 4, modeCol); else g.fillRect(1, 1, w, 16, modeCol);
++    g.setTextDatum(top_left); g.setTextColor(outl ? modeCol : lowWarn ? INK : BG); g.drawString(mn, 6, 1);
+     const int x = 1 + w + 6;
+     if (liveScoreOn()) {
+       const uint8_t lg = gLiveG; const uint16_t cc = lg == 0 ? GOOD : lg == 1 ? WARN : lg == 2 ? RD : CY;
+@@ -823,6 +846,7 @@ static void drawScreen() {
+       g.setTextColor(cc); g.drawString(sc, x, 1);
+     } else { g.setTextColor(lowWarn ? RD : INK); g.drawString(rangeName(), x, 1); }
+   }
++  if (gTheme == 2) wrcStripe(g, 142, 4, 10);             // 3.47 WRC: yellow / orange / white stripe (left of the link lamp)
+   {
+     const char* ln = bleConn ? "BT" : usbLink ? "USB" : "";        // only the link that is on
+     const bool chg = usb;                                           // on USB power = charging (green battery + bolt)
+@@ -868,7 +892,9 @@ static void drawScreen() {
+   g.drawString(sM[0] == 'M' && sM[1] == ' ' ? sM + 2 : sM, 233, 92);
+ 
+   // ---- status bar
+-  g.fillRect(0, 113, 240, 22, PANEL); g.drawFastHLine(0, 113, 240, stCol); g.fillRect(0, 113, 3, 22, stCol);
++  g.fillRect(0, 113, 240, 22, PANEL);
++  if (gTheme == 3) sepLine(g, 0, 113, 240, stCol); else g.drawFastHLine(0, 113, 240, stCol);   // 3.47 FE: blue/cyan/pink line
++  g.fillRect(0, 113, 3, 22, gTheme == 2 ? OR : stCol);  // 3.47 WRC: yellow stripe on the left
+   g.fillCircle(11, 124, 3, stCol);
+   g.setFont(&fonts::Font2); g.setTextDatum(middle_left); g.setTextColor(banner ? INK : stCol);
+   g.drawString(stText, 19, 124);
+@@ -1760,7 +1786,7 @@ static void bleUpdateInfo(bool notify) {
+   char win[32];                                          // WIN=1: 'W' supported; WL=lo-hi while a window is set; WX=1 after it cleared itself
+   snprintf(win, sizeof(win), ";WIN=1%s%s%s", winOn() ? ";WL=" : "", winOn() ? rangeName() : "", gWinAuto ? ";WX=1" : "");
+   char rm[320] = ""; rmtInfo(rm, sizeof(rm));          // 3.32: + ";RPL=1;CMS=nn" with the ripple board; 3.38: + ";CMR=…;CMT=…" measured values
+-  char thm[8] = ""; if (PANO_C3) snprintf(thm, sizeof(thm), ";THM=%d", (int)ck::gTheme);   // 3.46 CoreS3: screen theme 0 cockpit / 1 F1
++  char thm[16]; snprintf(thm, sizeof(thm), ";THM=%d;THN=%d", (int)ck::gTheme, (int)ck::THEMES);   // 3.46 CoreS3, 3.47 all: theme 0 cockpit / 1 F1 / 2 WRC / 3 FE, THN = how many
+   char s[700];
+   const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
+                         gBright, VIB_MIN_MG, (unsigned long)(gWaitMs / 100), gHotHz, gDimS, gOffMin, (int)gSave, (int)gSbOff, gBatt, (int)usb, (int)(gLockKey != 0), (int)gUnlocked, gRvkLv, (int)gDir, (int)gRelayHigh, (int)gClk, (int)gClk12, (int)gClkBat, gClkBr, gMicAmp * 10.0f, (int)ina::present(),
+@@ -1866,7 +1892,7 @@ static void bleService(uint32_t now) {
+     if (kind == 'R' && val < 3 && val != gRange) applyRange((PanoRange)val);
+     if (kind == 'O' && val == 1) { if (Serial) Serial.printf("POWER OFF (app)\n"); powerOffNow(); }   // app: switch the stick off
+     if (kind == 'X') { applyMode(gMode); clearMax("app reset"); }   // app: reset measuring (clears the held result and MAX)
+-    if (kind == 'Y' && gActivated && val < 2) rmtTheme((uint8_t)val);   // 3.46 CoreS3: screen theme from the app ('Y' + 1 byte: 0 cockpit, 1 F1; longer 'Y' = remote Wi-Fi)
++    if (kind == 'Y' && gActivated && val < ck::THEMES) rmtTheme((uint8_t)val);   // 3.46 CoreS3, 3.47 all: screen theme from the app ('Y' + 1 byte: 0 cockpit, 1 F1, 2 WRC, 3 FE; longer 'Y' = remote Wi-Fi)
+     if (kind == 'U' && gActivated) rmtUi((uint8_t)val);   // 3.28 CoreS3: the phone's screen (CoreS3 shows the same one)
+     if (kind == 'Z' && gActivated) rmtZ((uint8_t)val);   // 3.18 CoreS3: Wi-Fi scan for the remote setup
+     if (kind == 'D' && val < 2 && gActivated) { if (rmtBusy()) { if (Serial) Serial.printf("DIR ignored (remote run)\n"); } else applyDir(val); }   // app: motor direction relay (0 forward, 1 reverse)
+@@ -2001,12 +2027,15 @@ static void drawClock(bool first) {
+   const char* ap = nullptr;
+   if (gClk12) { ap = h < 12 ? "AM" : "PM"; h %= 12; if (h == 0) h = 12; }
+   char txt[8]; snprintf(txt, sizeof(txt), gClk12 ? "%d:%02d" : "%02d:%02d", h, m);
+-  M5.Display.fillScreen(TFT_BLACK);
+-  M5.Display.setTextColor(TFT_WHITE, TFT_BLACK); M5.Display.setTextPadding(0);
++  const uint16_t cbg = ck::gTheme ? ck::BG : (uint16_t)TFT_BLACK;   // 3.47: theme background (cockpit: black as before)
++  M5.Display.fillScreen(cbg);
++  M5.Display.setTextColor(TFT_WHITE, cbg); M5.Display.setTextPadding(0);
+   M5.Display.setTextDatum(middle_center);
+   M5.Display.setFont(&fonts::Font7);
+   M5.Display.drawString(txt, ap ? 108 : 120, 67);
+-  if (ap) { M5.Display.setFont(&fonts::Font4); M5.Display.drawString(ap, 214, 46); }
++  if (ap) { M5.Display.setFont(&fonts::Font4); if (ck::gTheme) M5.Display.setTextColor(ck::HIL, cbg); M5.Display.drawString(ap, 214, 46); }
++  if (ck::gTheme == 2) ck::wrcStripe(M5.Display, 236, 4, 10);
++  else if (ck::gTheme) ck::sepLine(M5.Display, 70, 104, 100, ck::HIL);   // F1 red / FE thirds
+ }
+ // ---- condition result (score from the app's condition check), shown for 8 s
+ static void drawCond() {
+@@ -2073,7 +2102,7 @@ static void otaDraw(int pc, bool restart, bool waiting, bool first) {
+   g.setTextPadding(0); g.setTextSize(1);
+   if (first) {
+     g.fillScreen(BG);
+-    g.setFont(&fonts::Orbitron_Light_24); g.setTextDatum(middle_center); g.setTextColor(PANO_C3 && ck::gTheme ? ck::RD : ck::CY);
++    g.setFont(&fonts::Orbitron_Light_24); g.setTextDatum(middle_center); g.setTextColor(HIL);
+     g.drawString("UPDATING", W / 2, H * 22 / 100);
+     char t[32]; snprintf(t, sizeof(t), "v%s  >  v%s", APP_VER, ota::ver);
+     g.setFont(&fonts::Font2); g.setTextColor(MUTE); g.drawString(t, W / 2, H * 38 / 100);
+@@ -2235,8 +2264,8 @@ static void serialService() {
+         const int lv = numAtoi(line + 4); const char* sp = strchr(line + 4, ' '); uint8_t b[64];
+         if (sp && b64urlDecode(sp + 1, b, sizeof(b)) == 64) tryRevoke(b, lv); else if (Serial) Serial.printf("REMOVAL ignored\n");
+       }
+-      else if (strncmp(line, "THEME", 5) == 0) {            // 3.46 CoreS3: THEME 0 cockpit / THEME 1 F1 (saved), THEME = show
+-        if (line[5] == ' ') rmtTheme(numAtoi(line + 6) ? 1 : 0);
++      else if (strncmp(line, "THEME", 5) == 0) {            // 3.46: THEME 0 cockpit / 1 F1 / 3.47: 2 WRC / 3 FE (saved), THEME = show
++        if (line[5] == ' ') { const int t = numAtoi(line + 6); if (t >= 0 && t < ck::THEMES) rmtTheme((uint8_t)t); }
+         if (Serial) Serial.printf("THEME %d\n", (int)ck::gTheme);
+       }
+       else if (strncmp(line, "CHIME", 5) == 0) {            // CHIME 0 / CHIME 1: start-up sound off / on (saved)
+@@ -2462,7 +2491,12 @@ static void rplSerial(const char* s) { rpl::serialLine(s); }
+ static void rmtY(const uint8_t*, size_t) {}
+ static void rmtZ(uint8_t) {}
+ static void rmtUi(uint8_t) {}
+-static void rmtTheme(uint8_t) {}
++static void rmtTheme(uint8_t t) {                        // 3.47 sticks: theme from the app / serial: saved, applied, screen redrawn, the app told
++  if (t >= ck::THEMES) return;
++  if (prefs.getUChar("theme", 0) != t) prefs.putUChar("theme", t);
++  if (t != ck::gTheme) { ck::applyTheme(t); gRedrawAll = true; gClockRedraw = true; if (Serial) Serial.printf("THEME %d\n", (int)t); }
++  bleUpdateInfo(true);
++}
+ static void rmtDpsIn(const uint8_t*, size_t) {}
+ static bool rmtScreen(bool) { return false; }
+ static bool rmtAvail() { return false; }
+@@ -2500,9 +2534,7 @@ void setup() {
+   gRot = (prefs.getUChar("rot", 1) == 3) ? 3 : 1;
+   M5.Display.setRotation(gRot);
+   gRotAuto = ROT_AUTO_HW && prefs.getUChar("arot", 0) ? 1 : 0;   // 3.30: default off
+-#if defined(ARDUINO_M5STACK_CORES3)
+-  ck::applyTheme(prefs.getUChar("theme", 1));               // 3.46: start screen in the chosen theme
+-#endif
++  ck::applyTheme(prefs.getUChar("theme", PANO_C3 ? 1 : 0));   // 3.46 CoreS3 (default F1), 3.47 sticks too (default cockpit): start screen in the chosen theme
+   bootShow(0, 0);                                           // 3.20 cockpit start screen (was the picture)
+   loadUserSettings();
+   M5.Display.setBrightness(gBright);
+diff --git base346/PanoTrio/pano_c3ui.h new/PanoTrio/pano_c3ui.h
+index d64691a..cd7c8ec 100644
+--- base346/PanoTrio/pano_c3ui.h
++++ new/PanoTrio/pano_c3ui.h
+@@ -17,10 +17,28 @@ static uint16_t BG = RGB(0x0b, 0x0b, 0x0d), CARD = RGB(0x16, 0x16, 0x1b), CARD2
+                       WARN = RGB(0xff, 0xd2, 0x1f), BAD = RGB(0xe8, 0x11, 0x2d), OKBG = RGB(0x19, 0xa8, 0x5a), DIS = RGB(0x4a, 0x4a, 0x52),
+                       PUR = RGB(0xb0, 0x4d, 0xff), YEL = RGB(0xff, 0xd2, 0x1f), TYRE_H = RGB(0xf2, 0xf2, 0xf2),
+                       GREY = RGB(0x3a, 0x3a, 0x42), DOCK = RGB(0x18, 0x18, 0x1d), CHIPBG = RGB(0x2a, 0x2a, 0x31);
+-static inline bool f1() { return ck::gTheme != 0; }
++static uint16_t LIT = RGB(0xe8, 0x11, 0x2d), PWRC = RGB(0xe8, 0x11, 0x2d);   // 3.47: lit dock button, power button colour
++static inline bool f1() { return ck::gTheme != 0; }       // 3.45 shapes (F1, and WRC / FE on top of them)
++static inline bool wrc() { return ck::gTheme == 2; }      // 3.47 WRC
++static inline bool fe() { return ck::gTheme == 3; }       // 3.47 Formula E
+ static bool thmDirty = false;                             // 3.46: redraw everything in the new colours
+ static void applyTheme(uint8_t t) {
+-  ck::applyTheme(t);
++  ck::applyTheme(t); t = ck::gTheme;
++  PUR = RGB(0xb0, 0x4d, 0xff); YEL = RGB(0xff, 0xd2, 0x1f); TYRE_H = RGB(0xf2, 0xf2, 0xf2);   // F1 / cockpit values (as 3.46)
++  GREY = RGB(0x3a, 0x3a, 0x42); DOCK = RGB(0x18, 0x18, 0x1d); CHIPBG = RGB(0x2a, 0x2a, 0x31);
++  if (t == 2) { BG = RGB(0x06, 0x14, 0x2e); CARD = RGB(0x0f, 0x2b, 0x63); CARD2 = RGB(0x16, 0x36, 0x72); LINE = RGB(0x21, 0x40, 0x7c);   // 3.47 WRC
++    INK = RGB(0xff, 0xff, 0xff); MUTE = RGB(0x9d, 0xb1, 0xd8); ACC = RGB(0xff, 0xc9, 0x15); GOOD = RGB(0x2f, 0xd2, 0x7a);
++    CY = RGB(0xff, 0xff, 0xff); CY2 = RGB(0xff, 0x6b, 0x1a); WARN = RGB(0xff, 0xc9, 0x15); BAD = RGB(0xff, 0x3b, 0x30); OKBG = RGB(0x1f, 0x9a, 0x5a); DIS = RGB(0x4a, 0x5f, 0x8a);
++    PUR = RGB(0xff, 0x6b, 0x1a); YEL = RGB(0xff, 0xc9, 0x15); TYRE_H = RGB(0xff, 0xff, 0xff);
++    GREY = RGB(0x2d, 0x4a, 0x85); DOCK = RGB(0x0b, 0x1f, 0x4a); CHIPBG = RGB(0x1a, 0x3a, 0x78);
++    LIT = RGB(0xff, 0x6b, 0x1a); PWRC = RGB(0xff, 0x6b, 0x1a); return; }
++  if (t == 3) { BG = RGB(0x04, 0x06, 0x0c); CARD = RGB(0x0d, 0x13, 0x24); CARD2 = RGB(0x14, 0x1c, 0x33); LINE = RGB(0x16, 0x20, 0x3a);   // 3.47 Formula E
++    INK = RGB(0xff, 0xff, 0xff); MUTE = RGB(0x85, 0x90, 0xad); ACC = RGB(0x00, 0xd4, 0xff); GOOD = RGB(0x3c, 0xf0, 0xa0);
++    CY = RGB(0xff, 0xff, 0xff); CY2 = RGB(0x2a, 0x6b, 0xff); WARN = RGB(0xff, 0xd4, 0x3b); BAD = RGB(0xff, 0x3b, 0x5c); OKBG = RGB(0x1f, 0xa0, 0x6a); DIS = RGB(0x3a, 0x45, 0x60);
++    PUR = RGB(0xff, 0x2e, 0x9a); YEL = RGB(0x00, 0xd4, 0xff); TYRE_H = RGB(0xff, 0xff, 0xff);
++    GREY = RGB(0x2a, 0x35, 0x50); DOCK = RGB(0x0a, 0x0f, 0x1e); CHIPBG = RGB(0x1a, 0x24, 0x40);
++    LIT = RGB(0xff, 0x2e, 0x9a); PWRC = RGB(0xff, 0x2e, 0x9a); return; }
++  LIT = RGB(0xe8, 0x11, 0x2d); PWRC = RGB(0xe8, 0x11, 0x2d);
+   if (t) { BG = RGB(0x0b, 0x0b, 0x0d); CARD = RGB(0x16, 0x16, 0x1b); CARD2 = RGB(0x20, 0x20, 0x27); LINE = RGB(0x2e, 0x2e, 0x36);
+     INK = RGB(0xff, 0xff, 0xff); MUTE = RGB(0x8e, 0x8e, 0x98); ACC = RGB(0xe8, 0x11, 0x2d); GOOD = RGB(0x19, 0xd3, 0x6b);
+     CY = RGB(0xff, 0xff, 0xff); CY2 = RGB(0xe8, 0x11, 0x2d); WARN = RGB(0xff, 0xd2, 0x1f); BAD = RGB(0xe8, 0x11, 0x2d); OKBG = RGB(0x19, 0xa8, 0x5a); DIS = RGB(0x4a, 0x4a, 0x52); }
+@@ -67,6 +85,21 @@ static void card(int x, int y, int w, int h, uint16_t bg = CARD, uint16_t edge =
+     C.drawLine(x, y + h - 1, x, y + k, edge); C.drawLine(x, y + k, x + k, y, edge);
+     return;
+   }
++  if (wrc()) {                                            // 3.47 WRC: square plate, 2 px yellow top band, yellow / orange / white stripe top right
++    C.fillRect(x, y, w, h, bg); C.fillRect(x, y, w, 2, YEL);
++    C.fillRect(x, y, 3, h, edge == LINE ? ACC : edge);
++    ck::wrcStripe(C, x + w - 4, y + 5, 7);
++    return;
++  }
++  if (fe()) {                                             // 3.47 Formula E: rounded plate (r 8), thin blue -> pink line on top
++    C.fillRoundRect(x, y, w, h, 8, bg);
++    const int a = x + 6, b = x + w - 6;
++    for (int xx = a; xx < b; ++xx) { const int f = (xx - a) * 255 / (b - a > 1 ? b - a - 1 : 1);
++      const uint16_t gc = RGB((uint8_t)(0x2a + (0xff - 0x2a) * f / 255), (uint8_t)(0x6b + (0x2e - 0x6b) * f / 255), (uint8_t)(0xff + (0x9a - 0xff) * f / 255));
++      C.drawFastVLine(xx, y, 2, gc); }
++    if (edge != LINE) C.fillRoundRect(x + 2, y + 8, 3, h - 16 > 4 ? h - 16 : 4, 1, edge);
++    return;
++  }
+   const int k = 8;
+   C.fillRect(x, y, w, h, bg);
+   C.fillTriangle(x + w - 1 - k, y, x + w, y, x + w, y + k + 1, BG);
+@@ -85,12 +118,15 @@ static void chip(int x, int y, const char* s, bool on, uint16_t bg = 0) {   // 3
+     text(s, x + 7, y + 9, fL, on && !bg ? BG : bg ? INK : RGB(0xc9, 0xc9, 0xcd), middle_left);
+     return;
+   }
+-  para(x, y, w, 18, 4, bg ? bg : on ? ACC : CHIPBG);
++  if (fe()) C.fillRoundRect(x, y, w, 18, 9, bg ? bg : on ? CY2 : CHIPBG);   // 3.47 FE: pill
++  else para(x, y, w, 18, 4, bg ? bg : on ? (wrc() ? CY2 : ACC) : CHIPBG);    // 3.47 WRC: orange when on (white text on yellow is hard to read)
+   text(s, x + 7, y + 9, fL, INK, middle_left);
+ }
+ static int chipW(const char* s) { return tw(s, fL) + 14; }
+ static void button(int x, int y, int w, int h, const char* s, uint16_t bg, uint16_t fg, uint8_t id, int arg = 0, bool on = true, lgfx::VLWfont* f = nullptr) {
+-  if (f1()) { C.fillRect(x, y, w, h, on ? bg : CARD2);     // 3.45: square corners
++  if (fe()) { C.fillRoundRect(x, y, w, h, 8, on ? bg : CARD2);   // 3.47 FE: rounded
++    if (!on || bg == CARD2 || bg == CARD) C.drawRoundRect(x, y, w, h, 8, LINE); }
++  else if (f1()) { C.fillRect(x, y, w, h, on ? bg : CARD2);     // 3.45: square corners (F1, WRC)
+     if (!on || bg == CARD2 || bg == CARD) C.drawRect(x, y, w, h, LINE); }
+   else { C.fillRoundRect(x, y, w, h, 5, on ? bg : CARD2);   // 3.46 cockpit (3.44)
+     if (!on || bg == CARD2 || bg == CARD) C.drawRoundRect(x, y, w, h, 5, LINE); }
+@@ -238,10 +274,11 @@ static int clkBrPct() { return (int)(gClkBr * 100 / 255.0f + 0.5f); }
+ static bool chimeOn() { return prefs.getUChar("chime", 1) != 0; }
+ 
+ // 3.46: theme chosen here, by the app ('Y') or by serial THEME: saved, applied, whole screen redrawn, the app told (INFO THM)
++static const char* const kThemeName[4] = { "COCKPIT", "F1", "WRC", "FE" };   // 3.47 (the font has no 콕핏 / 포뮬)
+ static void setTheme(uint8_t t) {
+-  t = t ? 1 : 0;
++  if (t >= ck::THEMES) return;
+   if (prefs.getUChar("theme", 1) != t) prefs.putUChar("theme", t);
+-  if (t != ck::gTheme) { applyTheme(t); thmDirty = true; if (Serial) Serial.printf("THEME %s\n", t ? "F1" : "cockpit"); }
++  if (t != ck::gTheme) { applyTheme(t); thmDirty = true; if (Serial) Serial.printf("THEME %s\n", kThemeName[t]); }
+   bleUpdateInfo(true);
+ }
+ static void psuDir(int d) {                               // direction with the motor stopped first (like the app)
+@@ -282,7 +319,7 @@ static void onModal(int i) {                              // a choice in a pick
+     case R_CLK12: applySetting(13, i == 1 ? 1 : 0); break;
+     case R_CLKBAT: applySetting(14, i == 0 ? 1 : 0); break;
+     case R_CLKBR: if (i >= 0 && i < 5) applySetting(15, kClkBr[i]); break;
+-    case R_THEME: if (i == 0 || i == 1) { const bool ch = (i == 0) != f1(); setTheme(i == 0 ? 1 : 0); if (ch) toast("화면 테마를 바꿨어요"); } break;
++    case R_THEME: if (i >= 0 && i < 4) { const uint8_t t = (uint8_t)((i + 1) % 4); const bool ch = t != ck::gTheme; setTheme(t); if (ch) toast("화면 테마를 바꿨어요"); } break;   // 3.47: F1 / WRC / FE / COCKPIT
+     case R_POWER: powerOffNow(); break;
+     case E_SLOT: if (i >= 0 && i < 3) { edSlot = i; edFrom(i < rmt::nPre ? rmt::presets[i] : ""); edDirty = false; scroll = 0; } break;
+     case E_STAGE: {
+@@ -325,7 +362,9 @@ static void statusBar(const char* title, bool back) {
+     else { C.setFont(&fonts::Font2); C.setTextColor(CY); C.setTextDatum(middle_left); C.drawString("PANO CHECK", x, 12); char t[16]; snprintf(t, sizeof(t), "%.4s", gDevId); text(t, x + C.textWidth("PANO CHECK") + 8, 11, fL, MUTE, middle_left); }
+   } else {
+   C.fillRect(0, 0, W, 24, BG);                           // 3.45: chequered flag strip instead of the line
+-  for (int cx2 = 0; cx2 < W; cx2 += 2) { const bool a = (cx2 / 2) & 1; C.fillRect(cx2, 20, 2, 2, a ? INK : BG); C.fillRect(cx2, 22, 2, 2, a ? BG : INK); }
++  if (wrc()) { C.fillRect(0, 21, W, 2, YEL); C.fillRect(W - 60, 21, 30, 2, CY2); C.fillRect(W - 30, 21, 30, 2, INK); }   // 3.47 WRC: yellow / orange / white band
++  else if (fe()) { ck::sepLine(C, 0, 21, W, 0); ck::sepLine(C, 0, 22, W, 0); }   // 3.47 FE: blue / cyan / pink line
++  else for (int cx2 = 0; cx2 < W; cx2 += 2) { const bool a = (cx2 / 2) & 1; C.fillRect(cx2, 20, 2, 2, a ? INK : BG); C.fillRect(cx2, 22, 2, 2, a ? BG : INK); }
+   if (back) { text("‹", 10, 10, fT, INK, middle_left); text(title, 24, 10, fM, INK, middle_left); hit(0, 0, 130, 24, H_BACK); }
+   else { C.setFont(&fonts::Font2); C.setTextDatum(middle_left); C.setTextColor(INK); C.drawString("PANO", x, 11); const int pw = C.textWidth("PANO ");
+     C.setTextColor(ACC); C.drawString("CHECK", x + pw, 11); const int cw = pw + C.textWidth("CHECK");
+@@ -443,8 +482,8 @@ static void drawMeas() {
+     uint16_t col = psu ? INK : DIS;
+     if (k < 2 && psu && !rmt::running) hit(x, y2, 96, h2, k == 0 ? H_PV : H_PI);   // 3.33: tap = +/- set voltage / current limit
+     if (k < 2 && psu) { char u[16]; snprintf(u, sizeof(u), k == 0 ? "설정 %.2f" : "제한 %.1f", k == 0 ? s.vset : s.iset); text(u, x + 88, y2 + 6, fL, MUTE, top_right); }
+-    if (k == 0) { if (psu) snprintf(t, sizeof(t), "%.2f", s.v); else strcpy(t, "-.--"); text("V", x + 88, y2 + h2 - 6, fL, MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, col, bottom_right); }
+-    else if (k == 1) { if (psu) snprintf(t, sizeof(t), "%.3f", s.i); else strcpy(t, "-.---"); text("A", x + 88, y2 + h2 - 6, fL, MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, psu && s.on && f1() ? PUR : col, bottom_right); }
++    if (k == 0) { if (psu) snprintf(t, sizeof(t), "%.2f", s.v); else strcpy(t, "-.--"); text("V", x + 88, y2 + h2 - 6, fL, fe() ? ACC : MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, col, bottom_right); }
++    else if (k == 1) { if (psu) snprintf(t, sizeof(t), "%.3f", s.i); else strcpy(t, "-.---"); text("A", x + 88, y2 + h2 - 6, fL, fe() ? ACC : MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, psu && s.on && f1() ? PUR : col, bottom_right); }
+     else if (g <= 2) { text(g == 0 ? "좋음" : g == 1 ? "보통" : "점검", x + 88, y2 + 6, fL, g == 0 ? GOOD : g == 1 ? WARN : BAD, top_right); snprintf(t, sizeof(t), "%u", sc); text(t, x + 88, y2 + h2 - 5, fN18, INK, bottom_right); }
+     else text(g == 4 ? "재는 중" : "앱 연결 때", x + 88, y2 + h2 - 7, fL, DIS, bottom_right);
+   }
+@@ -461,14 +500,14 @@ static void drawMeas() {
+       if (on) hit(x, dy, w, dh, id, arg);
+       return;
+     }
+-    const uint16_t bg = lit ? ACC : DOCK;
++    const uint16_t bg = lit ? LIT : DOCK;                 // 3.47: lit = F1 red / WRC orange / FE pink
+     C.fillRect(x, dy, w, dh, bg); C.fillRect(x, dy + dh - 4, w, 4, lit ? INK : tc);
+     tyre(x + 12, dy + 13, lit ? INK : tc, bg);
+     text(k, x + 24, dy + 6, fL, lit ? INK : MUTE);
+     text(v, x + w - 9, dy + dh - 7, fM, lit ? INK : on ? INK : DIS, bottom_right);
+     if (on) hit(x, dy, w, dh, id, arg);
+   };
+-  dock(8, "전원", !psu ? "연결 안 됨" : rmt::running ? "길들이기" : s.on ? "켜짐" : "꺼짐", psu && s.on, ACC, canPwr, H_POUT, 0);
++  dock(8, "전원", !psu ? "연결 안 됨" : rmt::running ? "길들이기" : s.on ? "켜짐" : "꺼짐", psu && s.on, wrc() || fe() ? PWRC : ACC, canPwr, H_POUT, 0);   // 3.47: WRC orange / FE pink
+   dock(111, "방향", gDir ? "역방향" : "정방향", !f1() && gDir != 0, TYRE_H, canDir, H_PDIR, gDir ? 0 : 1);   // 3.46 cockpit: lit in reverse (3.44)
+   dock(214, "모드", modeName(gMode), false, YEL, true, H_MODE, 0);
+ }
+@@ -710,7 +749,7 @@ static void drawSets() {
+   row(i++, "측정 모드", modeName(gMode), R_MODE, 0);
+   snprintf(r, sizeof(r), "%s %.0f–%.0f Hz", kRanges[gRange].name, kRanges[gRange].fmin, kRanges[gRange].fmax); row(i++, "측정 범위", r, R_RANGE, 0, gRange == RANGE_LOW ? BAD : 0);
+   snprintf(r, sizeof(r), "%d%%", brightPct()); row(i++, "화면 밝기", r, R_BRIGHT, 0);
+-  row(i++, "화면 테마", f1() ? "F1" : "COCKPIT", R_THEME, 0);                        // 3.46
++  row(i++, "화면 테마", kThemeName[ck::gTheme < 4 ? ck::gTheme : 0], R_THEME, 0);   // 3.46, 3.47: 4 themes
+   if (gDimS) snprintf(r, sizeof(r), gDimS >= 60 ? "%u분 뒤" : "%u초 뒤", gDimS >= 60 ? gDimS / 60 : gDimS); else strcpy(r, "안 꺼짐"); row(i++, "화면 어둡게", r, R_DIM, 0);
+   if (gOffMin) snprintf(r, sizeof(r), "%u분 뒤", gOffMin); else strcpy(r, "안 꺼짐"); row(i++, "자동 꺼짐", r, R_OFF, 0);
+   row(i++, "대기 화면 시간", gClk ? "켜짐" : "꺼짐", R_CLK, 0);                       // 3.44: same prefs / SET ids as the app (12-15)
+@@ -887,7 +926,7 @@ static void tap(int x, int y) {
+         case R_CLKBR: { int k = 0; for (int j = 1; j < 5; ++j) if (abs((int)kClkBr[j] - (int)gClkBr) < abs((int)kClkBr[k] - (int)gClkBr)) k = j; if (gClkBr != kClkBr[k]) k = -1;
+           openPick(R_CLKBR, 0, "시간 밝기", "대기 화면 시간 밝기", 5, k); setOpt(0, "8%", ""); setOpt(1, "16%", ""); setOpt(2, "30%", ""); setOpt(3, "60%", ""); setOpt(4, "100%", ""); } break;
+         case R_ROT: openPick(R_ROT, 0, "화면 방향", "자동은 세운 방향을 보고 돌려요 (길들이기 중엔 그대로)", 3, rotMode); setOpt(0, "자동", ""); setOpt(1, "전원 스위치 위", ""); setOpt(2, "전원 스위치 아래", ""); break;
+-        case R_THEME: openPick(R_THEME, 0, "화면 테마", "폰 앱 화면도 바뀌어요", 2, f1() ? 0 : 1); setOpt(0, "F1", "검정 · 레드"); setOpt(1, "COCKPIT", "이전 화면"); break;
++        case R_THEME: openPick(R_THEME, 0, "화면 테마", "폰 앱 화면도 바뀌어요", 4, (ck::gTheme + 3) % 4); setOpt(0, "F1", "검정 · 레드"); setOpt(1, "WRC", "파랑 · 노랑"); setOpt(2, "FE", "검정 · 파랑"); setOpt(3, "COCKPIT", "이전 화면"); break;
+         case R_LEDT: ledTestUntil = millis() + 3000; toast("LED 3초 켜요"); break;
+         case R_POWER: openAsk(R_POWER, 0, "전원 끄기", "CoreS3를 끌까요? 켤 땐 옆 전원 버튼을 눌러요.", "끄기"); break;
+         case E_SLOT: if (edDirty) { toast("먼저 저장하거나 ‹ 로 버리세요"); break; } openPick(E_SLOT, 0, "편집할 프리셋", nullptr, 3, edSlot); for (int k = 0; k < 3; ++k) { char sm[80] = "비어 있음"; if (k < rmt::nPre && rmt::presets[k][0]) rmt::preSummary(rmt::presets[k], sm, sizeof(sm)); char l[8]; snprintf(l, sizeof(l), "P%d", k + 1); setOpt(k, l, sm); } break;
+diff --git base346/tools/port_cores3.js new/tools/port_cores3.js
+index d736388..de85264 100644
+--- base346/tools/port_cores3.js
++++ new/tools/port_cores3.js
+@@ -36,7 +36,7 @@ s = s.replaceAll('M5.Display.', 'SCR.')
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.46";', 'static const char* const APP_VER  = "3.46";   // 3.46 CoreS3: screen theme picked by the user (F1 / cockpit) in the settings or the app (BLE Y + 1 byte, INFO THM, serial THEME); 3.45 CoreS3: F1 theme screen (black/white/racing red, slanted cards, chequered status line, F1 shift lights); 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.47";', 'static const char* const APP_VER  = "3.47";   // 3.47: 4 screen themes on all devices (cockpit / F1 / WRC / Formula E), the phone app picks them (BLE Y + 1 byte 0..3, INFO THM + THN=4, serial THEME 0..3); 3.46 CoreS3: screen theme picked by the user (F1 / cockpit) in the settings or the app (BLE Y + 1 byte, INFO THM, serial THEME); 3.45 CoreS3: F1 theme screen (black/white/racing red, slanted cards, chequered status line, F1 shift lights); 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
