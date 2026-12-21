@@ -1,9 +1,9 @@
 {
- "ver": "3.47",
- "size": 2121600,
- "sha256": "2497a79f2de0eaf4988767dbc91ef173793a0ab3f7db87ad033f449b3884ae9c",
- "sig": "BGHX_Q8nvipQkxPYfJr9vQcbdFGnkaT2tF-Mbaifjg33bgP5aQXq9h0EWKzTZjOiXU6wNECPN-nh4t2LEIIfkw",
+ "ver": "3.48",
+ "size": 2124944,
+ "sha256": "0251a355c1d09319e22ff982e8476b5105460d300e1db123d82afffd8e20ab3d",
+ "sig": "k6Pcm7jSIG80bsdvKoj0jg6wWd4jO9WrHz9aEMU16OSDaUZxTuBP6nH9A1wBlyRnaNto_wxnjA9KN7FCa7mzOA",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.47.app.bin",
- "note": "화면 테마 4가지 (콕핏 · F1 · WRC · 포뮬러E), 폰 앱에서 고르면 기계도 따라가요"
+ "bin": "fw/PanoCheck-C3-3.48.app.bin",
+ "note": "설정 메뉴 한글로: 시계 · 콕핏 · 포뮬러 E"
 }
