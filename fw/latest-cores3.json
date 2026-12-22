@@ -1,9 +1,9 @@
 {
- "ver": "3.48",
- "size": 2124944,
- "sha256": "0251a355c1d09319e22ff982e8476b5105460d300e1db123d82afffd8e20ab3d",
- "sig": "k6Pcm7jSIG80bsdvKoj0jg6wWd4jO9WrHz9aEMU16OSDaUZxTuBP6nH9A1wBlyRnaNto_wxnjA9KN7FCa7mzOA",
+ "ver": "3.49",
+ "size": 2125328,
+ "sha256": "b71222ddac2c51cb77839a227a0178c173d608d92bff82312dc57cf280ebf782",
+ "sig": "iVPjagjAxdS4R2Z1pvQjxl-W-Klj4bxMUKMaopx3IwLZpR9voHdrNfWrJsFbVDt0U8hOdqBaHn2odtcYKLDLVA",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.48.app.bin",
- "note": "설정 메뉴 한글로: 시계 · 콕핏 · 포뮬러 E"
+ "bin": "fw/PanoCheck-C3-3.49.app.bin",
+ "note": "폰 길들이기 · 클리닝 중 전원 버튼은 항상 정지"
 }

@@ -11,5 +11,5 @@
 - 블루투스 업데이트: CoreS3는 "PCBOARD=C3"가 든 파일만 받음, 다른 기종은 그 파일을 거부(pano_ota.h, E_SIGN).
 
 ## 결과
-- `fw/PanoCheck-C3-X.Y.app.bin`, `install/c3/{bootloader,partitions,otadata}-X.Y.bin`, `manifest-cores3.json`, `fw/latest-cores3.json`, 보관용 `PanoCheck-X.Y-M5StackCoreS3.bin`
+- `fw/PanoCheck-C3-X.Y.app.bin`, `install/c3/{bootloader,partitions,otadata}-X.Y.bin`, `manifest-cores3.json`, `fw/latest-cores3.json` (병합 bin은 PC에만 보관)
 - NVS(0x9000~0xE000)는 쓰지 않음. 서명은 PC 비공개 폴더 키로 `PanoCheck|fw|v1|VER|SHA256HEX`.
