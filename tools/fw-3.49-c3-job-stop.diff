@@ -1,0 +1,93 @@
+--- a/PanoTrio/PanoTrio.ino	2026-12-22 00:31:04.457497977 +0000
++++ b/PanoTrio/PanoTrio.ino	2026-12-22 00:31:04.460085178 +0000
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.48";
++static const char* const APP_VER  = "3.49";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -140,6 +140,7 @@
+ static const bool BTN_ONE_RELAY = (PANO_BTN == 1) || PANO_C3;   // relay driven from RELAY_PIN_A only (3.35 CoreS3: G1 is the ripple input now)
+ static const int BTN_PIN = PANO_P2 ? 33 : 10;            // PANO_BTN 1
+ static const int BTN_DIR_PIN = 9, BTN_PWR_PIN = 8;       // PANO_BTN 2 (CoreS3 Port B)
++static volatile bool gPhoneJob = false;                  // 3.49 CoreS3: the phone app runs a cleaning / break-in ('J',1 ... 'J',0): power button = stop, never on
+ static uint16_t gBtnSeq = 0; static uint8_t gBtnKind = 0; static int gBtnMv = -1;
+ // standby clock: the phone app sends its local time on every connection
+ static bool     gClk = true, gClk12 = false, gClkBat = false;
+@@ -1701,7 +1702,7 @@
+ 
+ class PanoServerCb : public BLEServerCallbacks {
+   void onConnect(BLEServer*) override { gUnlocked = (gLockKey == 0); bleConn = true; }
+-  void onDisconnect(BLEServer*) override { if (!usbLink) { gWinPending = false; gWinDisc = true; } bleConn = false; ota::onDisconnect(); BLEDevice::startAdvertising(); }
++  void onDisconnect(BLEServer*) override { if (!usbLink) { gWinPending = false; gWinDisc = true; } bleConn = false; gPhoneJob = false; ota::onDisconnect(); BLEDevice::startAdvertising(); }
+ };
+ static void cmdIn(const uint8_t* v, size_t len) {        // a write to the command characteristic (Bluetooth or USB link)
+   {
+@@ -1879,7 +1880,7 @@
+ 
+ static void bleService(uint32_t now) {
+   if (usbLink && now - usbLinkAt > 4000u && (int32_t)(now - usbLinkAt) > 0) {   // the app stopped sending "@H"
+-    usbLink = false;
++    usbLink = false; gPhoneJob = false;
+     if (!bleConn) { gWinPending = false; gWinDisc = true; }
+     if (Serial) Serial.printf("USB link off\n");
+   }
+@@ -1893,6 +1894,7 @@
+     if (kind == 'O' && val == 1) { if (Serial) Serial.printf("POWER OFF (app)\n"); powerOffNow(); }   // app: switch the stick off
+     if (kind == 'X') { applyMode(gMode); clearMax("app reset"); }   // app: reset measuring (clears the held result and MAX)
+     if (kind == 'Y' && gActivated && val < ck::THEMES) rmtTheme((uint8_t)val);   // 3.46 CoreS3, 3.47 all: screen theme from the app ('Y' + 1 byte: 0 cockpit, 1 F1, 2 WRC, 3 FE; longer 'Y' = remote Wi-Fi)
++    if (kind == 'J' && gActivated) { gPhoneJob = val == 1; if (Serial) Serial.printf("JOB %d\n", val == 1); }   // 3.49: the phone's cleaning / break-in started (1) / ended (0)
+     if (kind == 'U' && gActivated) rmtUi((uint8_t)val);   // 3.28 CoreS3: the phone's screen (CoreS3 shows the same one)
+     if (kind == 'Z' && gActivated) rmtZ((uint8_t)val);   // 3.18 CoreS3: Wi-Fi scan for the remote setup
+     if (kind == 'D' && val < 2 && gActivated) { if (rmtBusy()) { if (Serial) Serial.printf("DIR ignored (remote run)\n"); } else applyDir(val); }   // app: motor direction relay (0 forward, 1 reverse)
+--- a/PanoTrio/pano_c3ui.h	2026-12-22 00:31:04.457609173 +0000
++++ b/PanoTrio/pano_c3ui.h	2026-12-22 00:31:04.460181607 +0000
+@@ -854,11 +854,25 @@
+ static int findHit(int x, int y) { for (int i = nHits - 1; i >= 0; --i) { const Hit& h = hits[i]; if (x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h) return i; } return -1; }
+ static void stepBy(int dir) { mVal += dir * mStep; if (mVal < mMin) mVal = mMin; if (mVal > mMax) mVal = mMax; mVal = roundf(mVal / mStep) * mStep; }
+ static void go(Scr s) { scr = s; scroll = 0; mod = M_NONE; if (s == PSU || s == BREAK) rmt::wantHost = true; }
++// 3.49: while the phone app runs a cleaning / break-in ('J',1) the output is off between its steps, and "toggle" would start the
++// motor in a pause or in the middle of a relay change. So power = stop: output off, and the press goes to the app (INFO BTN),
++// which ends its job. The flag goes with it, so a second press works as usual even if the app never answers.
++static bool phoneJobBtn(int kind) {                       // 1 power, 2 forward/reverse; true = handled
++  if (!gPhoneJob) return false;
++  if (kind != 1) { toastB("폰에서 돌리는 중엔 못 바꿔요"); return true; }
++  gPhoneJob = false;
++  if (rmt::dps::ready()) rmt::dps::offSure(0, 0);
++  gBtnSeq++; gBtnKind = 1; bleUpdateInfo(true);
++  toastB("멈췄어요");
++  if (Serial) Serial.printf("JOB stopped by button\n");
++  return true;
++}
+ // 3.33: Port B buttons without the phone. kind 1 = power (G8 white), 2 = forward/reverse (G9 yellow).
+ // With the DPS-150 on USB-C the CoreS3 switches it itself; without a supply the phone app still gets the press
+ // (old way) when it is connected, otherwise forward/reverse just turns the relay. true = handled here.
+ static bool stationBtn(int kind) {
+   if (!gActivated || !gUnlocked) return false;
++  if (phoneJobBtn(kind)) return true;
+   const bool psu = rmt::dps::ready();
+   if (!psu && bleConn) return false;
+   if (scr != MEAS && scr != PSU) go(MEAS); else mod = M_NONE;
+@@ -909,7 +923,7 @@
+     case H_BPRE: openPick(E_SLOT, 0, "프리셋 고르기", "폰에서 시작한 설정도 여기 저장돼요", 3, edSlot);
+       for (int k = 0; k < 3; ++k) { char sm[80] = "비어 있음"; if (k < rmt::nPre && rmt::presets[k][0]) rmt::preSummary(rmt::presets[k], sm, sizeof(sm)); char l[8]; snprintf(l, sizeof(l), "P%d", k + 1); setOpt(k, l, sm); }
+       break;
+-    case H_BDIR: psuDir(gDir ? 0 : 1); break;
++    case H_BDIR: if (phoneJobBtn(2)) break; psuDir(gDir ? 0 : 1); break;
+     case H_ESAVE: { char p[420]; edTo(p, sizeof(p)); rmt::Prog c2; if (!rmt::parseInto(p, c2)) { toast("값을 확인해 주세요"); break; } presetPut(edSlot, p); edDirty = false; char t[32]; snprintf(t, sizeof(t), "P%d에 저장했어요", edSlot + 1); toast(t); } break;
+     case H_ROW: {
+       const uint8_t id = (uint8_t)(h.arg >> 8); const int a = h.arg & 0xFF;
+@@ -941,8 +955,8 @@
+     } break;
+     case H_PV: { const auto s = rmt::dps::get(); openStep(P_V, 0, "출력 전압", rmt::dps::ready() ? s.vset : psV, 0.0f, 12.0f, 0.05f, 2, "V"); } break;
+     case H_PI: { const auto s = rmt::dps::get(); openStep(P_I, 0, "전류 제한", rmt::dps::ready() ? s.iset : psI, 0.1f, 5.0f, 0.1f, 1, "A"); } break;
+-    case H_POUT: { const auto s = rmt::dps::get(); if (s.on) rmt::dps::offSure(0, 0); else rmt::dps::out(true); toast(s.on ? "출력을 껐어요" : "출력을 켰어요"); } break;
+-    case H_PDIR: psuDir(h.arg); break;
++    case H_POUT: { if (phoneJobBtn(1)) break; const auto s = rmt::dps::get(); if (s.on) rmt::dps::offSure(0, 0); else rmt::dps::out(true); toast(s.on ? "출력을 껐어요" : "출력을 켰어요"); } break;
++    case H_PDIR: if (phoneJobBtn(2)) break; psuDir(h.arg); break;
+     case H_MOPT: onModal(h.arg); break;
+     case H_MMINUS: stepBy(-1); break;
+     case H_MPLUS: stepBy(1); break;
