@@ -12,15 +12,16 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.endsWith('.bin') || url.pathname.endsWith('.mp4')) return;   // firmware and guide videos: never cached (videos stream in parts)
+  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.endsWith('.bin') || url.pathname.endsWith('.mp4') || url.searchParams.has('fresh')) return;   // firmware and guide videos: never cached (videos stream in parts). ?fresh: the app's own update check, straight from the network
+  const key = url.pathname.endsWith('/app.html') ? url.origin + url.pathname : req;   // one saved copy of the app, whatever comes after ?
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const net = await Promise.race([fetch(req, { cache: 'no-cache' }), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 4000))]);
-      if (net && net.ok) cache.put(req, net.clone());
-      return net;
+      const get = fetch(req, { cache: 'no-cache' }).then(net => { if (net && net.ok) { const c = net.clone(); e.waitUntil(cache.put(key, c).catch(() => {})); } return net; });
+      e.waitUntil(get.catch(() => {}));                // slow internet: the saved copy is shown after 4 s, the new one is still saved for next time
+      return await Promise.race([get, new Promise((_, no) => setTimeout(() => no(new Error('slow')), 4000))]);
     } catch (err) {
-      const hit = await cache.match(req, { ignoreSearch: true });
+      const hit = await cache.match(key, { ignoreSearch: key === req });
       if (hit) return hit;
       if (req.mode === 'navigate') return (await cache.match('app.html')) || Response.error();
       return Response.error();
