@@ -1,9 +1,9 @@
 {
- "ver": "3.49",
- "size": 2125328,
- "sha256": "b71222ddac2c51cb77839a227a0178c173d608d92bff82312dc57cf280ebf782",
- "sig": "iVPjagjAxdS4R2Z1pvQjxl-W-Klj4bxMUKMaopx3IwLZpR9voHdrNfWrJsFbVDt0U8hOdqBaHn2odtcYKLDLVA",
+ "ver": "3.50",
+ "size": 2130464,
+ "sha256": "0de085a4cbce6f113e0b7d99448bb7ba7dfc73a2cd33500b605a4dc88f2338e7",
+ "sig": "tPs5KAcLVTmhbOdVVrtriRRI4BjCIHngRtN_7dfZtxOgFrSHDI3IIlC2jkl0zzhxiToCPWj7XywTLn19H1B9jA",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.49.app.bin",
- "note": "폰 길들이기 · 클리닝 중 전원 버튼은 항상 정지"
+ "bin": "fw/PanoCheck-C3-3.50.app.bin",
+ "note": "화면에 모터 쪽 전압 · 설정에서 선 손실 보정 (폰 없이도)"
 }
