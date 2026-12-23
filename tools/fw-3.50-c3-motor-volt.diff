@@ -1,0 +1,144 @@
+diff -ru a/PanoTrio/PanoTrio.ino b/PanoTrio/PanoTrio.ino
+--- a/PanoTrio/PanoTrio.ino	2026-12-23 01:55:54.595909776 +0000
++++ b/PanoTrio/PanoTrio.ino	2026-12-23 01:55:54.685476048 +0000
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.49";
++static const char* const APP_VER  = "3.50";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -141,6 +141,8 @@
+ static const int BTN_PIN = PANO_P2 ? 33 : 10;            // PANO_BTN 1
+ static const int BTN_DIR_PIN = 9, BTN_PWR_PIN = 8;       // PANO_BTN 2 (CoreS3 Port B)
+ static volatile bool gPhoneJob = false;                  // 3.49 CoreS3: the phone app runs a cleaning / break-in ('J',1 ... 'J',0): power button = stop, never on
++static uint16_t gVcMohm = 0;                             // 3.50 CoreS3: wire + relay + shunt loss measured in the app (mOhm, 0 = none): the screen shows the motor-side voltage
++static volatile uint16_t gVcIn = 0; static std::atomic<bool> gVcPending{ false };   // from 'C', handled in loop()
+ static uint16_t gBtnSeq = 0; static uint8_t gBtnKind = 0; static int gBtnMv = -1;
+ // standby clock: the phone app sends its local time on every connection
+ static bool     gClk = true, gClk12 = false, gClkBat = false;
+@@ -1734,6 +1736,8 @@
+     } else if (len >= 5 && v[0] == 'W') {          // search window: 'W', lo Hz u16 LE, hi Hz u16 LE (0 0 = none)
+       gWinInLo = (uint16_t)((uint8_t)v[1] | ((uint8_t)v[2] << 8)); gWinInHi = (uint16_t)((uint8_t)v[3] | ((uint8_t)v[4] << 8));
+       gWinPending = true;
++    } else if (len >= 3 && v[0] == 'C') {          // 3.50 CoreS3: line loss from the app ('C' + mOhm u16 LE, 0 = none)
++      gVcIn = (uint16_t)((uint8_t)v[1] | ((uint8_t)v[2] << 8)); gVcPending = true;
+     } else if (len >= 3 && v[0] == 'Y') {          // 3.18 CoreS3 remote: Wi-Fi + phone key in pieces ('Y', piece, total, 16 bytes)
+       rmtY(v, len);
+     } else if (len >= 4 && v[0] == 'P') {          // setting: 'P', id, value (16 bit)
+@@ -1788,10 +1792,11 @@
+   snprintf(win, sizeof(win), ";WIN=1%s%s%s", winOn() ? ";WL=" : "", winOn() ? rangeName() : "", gWinAuto ? ";WX=1" : "");
+   char rm[320] = ""; rmtInfo(rm, sizeof(rm));          // 3.32: + ";RPL=1;CMS=nn" with the ripple board; 3.38: + ";CMR=…;CMT=…" measured values
+   char thm[16]; snprintf(thm, sizeof(thm), ";THM=%d;THN=%d", (int)ck::gTheme, (int)ck::THEMES);   // 3.46 CoreS3, 3.47 all: theme 0 cockpit / 1 F1 / 2 WRC / 3 FE, THN = how many
++  char vc[12] = ""; if (PANO_C3) snprintf(vc, sizeof(vc), ";VC=%u", (unsigned)gVcMohm);   // 3.50 CoreS3: line loss in use (mOhm)
+   char s[700];
+-  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
++  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
+                         gBright, VIB_MIN_MG, (unsigned long)(gWaitMs / 100), gHotHz, gDimS, gOffMin, (int)gSave, (int)gSbOff, gBatt, (int)usb, (int)(gLockKey != 0), (int)gUnlocked, gRvkLv, (int)gDir, (int)gRelayHigh, (int)gClk, (int)gClk12, (int)gClkBat, gClkBr, gMicAmp * 10.0f, (int)ina::present(),
+-                        gBname[0] ? ";BNM=" : "", gBname, btn, win, hw, rm, thm);
++                        gBname[0] ? ";BNM=" : "", gBname, btn, win, hw, vc, rm, thm);
+   if (len >= (int)sizeof(s) && Serial) Serial.printf("INFO cut (%d)\n", len);
+   if (gInfoPrint && Serial) { gInfoPrint = false; Serial.printf("INFO %s (%u bytes)\n", s, (unsigned)strlen(s)); }
+   bleInfo->setValue((uint8_t*)s, strlen(s));
+@@ -1900,6 +1905,14 @@
+     if (kind == 'D' && val < 2 && gActivated) { if (rmtBusy()) { if (Serial) Serial.printf("DIR ignored (remote run)\n"); } else applyDir(val); }   // app: motor direction relay (0 forward, 1 reverse)
+     }
+   }
++  if (gVcPending.exchange(false)) {                        // 3.50: line loss for the motor-side voltage on the CoreS3 screen (kept while off)
++    const uint16_t m = gVcIn;
++    if (!PANO_C3 || !gActivated || !gUnlocked || m > 300) { if (Serial) Serial.printf("VC ignored\n"); }
++    else {
++      if (m != gVcMohm) { gVcMohm = m; prefs.putUShort("vcr", m); markActive(); if (Serial) Serial.printf("VC %u mOhm\n", (unsigned)m); }
++      bleUpdateInfo(true);
++    }
++  }
+   if (gSetPending.exchange(false)) {                       // app: settings (only when not locked out)
+     if (gUnlocked) applySetting(gSetId, gSetVal); else if (Serial) Serial.printf("LOCKED: setting ignored\n");
+   }
+diff -ru a/PanoTrio/pano_c3ui.h b/PanoTrio/pano_c3ui.h
+--- a/PanoTrio/pano_c3ui.h	2026-12-23 01:55:54.596481829 +0000
++++ b/PanoTrio/pano_c3ui.h	2026-12-23 01:55:54.686122848 +0000
+@@ -197,6 +197,9 @@
+ 
+ // ------------------------------------------------------------------ PSU (manual) state
+ static uint32_t ledTestUntil = 0;   // 3.42: settings row "정역 LED 점검" lights the green LED for 3 s
++// 3.50: with the line loss from the app (선 손실 보정, 'C') the screen shows the voltage at the motor, V - R*I, like the app.
++// The supply's own set voltage is then labelled DPS (the app raises it above the wanted voltage). Display only: nothing here sets a voltage.
++static float motV(const rmt::dps::St& s) { if (!gVcMohm || !(s.i > 0)) return s.v; const float v = s.v - gVcMohm * 0.001f * s.i; return v > 0 ? v : 0; }
+ static float psV = 3.0f, psI = 3.0f; static uint32_t dirAt = 0; static int dirTo = -1; static bool dirWasOn = false;
+ 
+ // ------------------------------------------------------------------ modals
+@@ -405,7 +408,7 @@
+   if (rmt::running) snprintf(sub[1], 48, "실행 중 · 사이클 %d/%d", (int)rmt::kCyc + 1 > rmt::prog.rep ? rmt::prog.rep : (int)rmt::kCyc + 1, rmt::prog.rep);
+   else snprintf(sub[1], 48, "프리셋 %d개", rmt::nPre);
+   const auto s = rmt::dps::get();
+-  if (rmt::dps::ready()) snprintf(sub[2], 48, "%s · %.2f V", s.on ? "출력 켜짐" : "출력 꺼짐", s.v);
++  if (rmt::dps::ready()) snprintf(sub[2], 48, "%s · %.2f V", s.on ? "출력 켜짐" : "출력 꺼짐", motV(s));
+   else snprintf(sub[2], 48, "%s", rmt::dps::pcSeen ? "PC에 연결됨" : "연결 안 됨");
+   snprintf(sub[3], 48, "범위 · 밝기 · 와이파이");
+   for (int i = 0; i < 4; ++i) {
+@@ -478,11 +481,11 @@
+   const int y2 = 142, h2 = 46;
+   for (int k = 0; k < 3; ++k) {
+     const int x = 8 + k * 104; if (f1()) card(x, y2, 96, h2, CARD, k == 0 ? YEL : k == 1 ? GOOD : PUR); else card(x, y2, 96, h2);   // 3.45: tyre stripes (F1 only)
+-    text(k == 0 ? "전압" : k == 1 ? "전류" : "점수", x + 9, y2 + 6, fL, MUTE);
++    text(k == 0 ? (gVcMohm ? "모터" : "전압") : k == 1 ? "전류" : "점수", x + 9, y2 + 6, fL, MUTE);
+     uint16_t col = psu ? INK : DIS;
+     if (k < 2 && psu && !rmt::running) hit(x, y2, 96, h2, k == 0 ? H_PV : H_PI);   // 3.33: tap = +/- set voltage / current limit
+-    if (k < 2 && psu) { char u[16]; snprintf(u, sizeof(u), k == 0 ? "설정 %.2f" : "제한 %.1f", k == 0 ? s.vset : s.iset); text(u, x + 88, y2 + 6, fL, MUTE, top_right); }
+-    if (k == 0) { if (psu) snprintf(t, sizeof(t), "%.2f", s.v); else strcpy(t, "-.--"); text("V", x + 88, y2 + h2 - 6, fL, fe() ? ACC : MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, col, bottom_right); }
++    if (k < 2 && psu) { char u[16]; snprintf(u, sizeof(u), k == 0 ? (gVcMohm ? "DPS %.2f" : "설정 %.2f") : "제한 %.1f", k == 0 ? s.vset : s.iset); text(u, x + 88, y2 + 6, fL, MUTE, top_right); }
++    if (k == 0) { if (psu) snprintf(t, sizeof(t), "%.2f", motV(s)); else strcpy(t, "-.--"); text("V", x + 88, y2 + h2 - 6, fL, fe() ? ACC : MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, col, bottom_right); }
+     else if (k == 1) { if (psu) snprintf(t, sizeof(t), "%.3f", s.i); else strcpy(t, "-.---"); text("A", x + 88, y2 + h2 - 6, fL, fe() ? ACC : MUTE, bottom_right); text(t, x + 76, y2 + h2 - 5, fN18, psu && s.on && f1() ? PUR : col, bottom_right); }
+     else if (g <= 2) { text(g == 0 ? "좋음" : g == 1 ? "보통" : "점검", x + 88, y2 + 6, fL, g == 0 ? GOOD : g == 1 ? WARN : BAD, top_right); snprintf(t, sizeof(t), "%u", sc); text(t, x + 88, y2 + h2 - 5, fN18, INK, bottom_right); }
+     else text(g == 4 ? "재는 중" : "앱 연결 때", x + 88, y2 + h2 - 7, fL, DIS, bottom_right);
+@@ -552,8 +555,8 @@
+   const long left = run && rmt::phaseEnd > now ? (long)((rmt::phaseEnd - now + 999) / 1000) : -1;
+   for (int k = 0; k < 3; ++k) {
+     const int x = 8 + k * 103; card(x, 121, 98, 44);
+-    text(k == 0 ? "전압" : k == 1 ? "전류" : "이번 구간", x + 9, 127, fL, MUTE);
+-    if (k == 0) { if (dr) snprintf(t, sizeof(t), "%.2f", s.v); else strcpy(t, "-"); }
++    text(k == 0 ? (gVcMohm ? "모터 전압" : "전압") : k == 1 ? "전류" : "이번 구간", x + 9, 127, fL, MUTE);
++    if (k == 0) { if (dr) snprintf(t, sizeof(t), "%.2f", motV(s)); else strcpy(t, "-"); }
+     else if (k == 1) { if (dr) snprintf(t, sizeof(t), "%.2f", s.i); else strcpy(t, "-"); }
+     else { if (left >= 0) snprintf(t, sizeof(t), "%ld:%02ld", left / 60, left % 60); else strcpy(t, "-"); }
+     text(t, x + 9, 160, fN18, k == 1 && dr && s.cc ? ACC : INK, baseline_left);
+@@ -622,14 +625,14 @@
+   }
+   for (int k = 0; k < 3; ++k) {
+     const int x = 18 + k * 100;
+-    if (k == 0) snprintf(t, sizeof(t), dr ? "%.2f" : "-", s.v); else if (k == 1) snprintf(t, sizeof(t), dr ? "%.2f" : "-", s.i); else snprintf(t, sizeof(t), dr ? "%.1f" : "-", s.v * s.i);
++    if (k == 0) snprintf(t, sizeof(t), dr ? "%.2f" : "-", motV(s)); else if (k == 1) snprintf(t, sizeof(t), dr ? "%.2f" : "-", s.i); else snprintf(t, sizeof(t), dr ? "%.1f" : "-", motV(s) * s.i);
+     text(t, x, 82, fN30, dr && s.on ? INK : DIS, baseline_left);
+     text(k == 0 ? "V" : k == 1 ? "A" : "W", x + 4 + tw(t, fN30), 81, fM, MUTE, baseline_left);
+   }
+   if (dr) { snprintf(t, sizeof(t), "입력 %.1f V · 온도 %.0f°", s.vin, s.temp); text(t, 18, 98, fL, DIS, middle_left); }
+   const bool can = dr && !rmt::running;
+   // set values
+-  snprintf(t, sizeof(t), "설정 %.2f V", dr ? s.vset : psV); button(8, 114, 150, 40, t, CARD2, INK, H_PV, 0, can, &fM);
++  snprintf(t, sizeof(t), dr && gVcMohm ? "DPS %.2f V" : "설정 %.2f V", dr ? s.vset : psV); button(8, 114, 150, 40, t, CARD2, INK, H_PV, 0, can, &fM);
+   snprintf(t, sizeof(t), "제한 %.2f A", dr ? s.iset : psI); button(164, 114, 148, 40, t, CARD2, INK, H_PI, 0, can, &fM);
+   // direction
+   button(8, 160, 150, 32, "정방향", gDir == 0 ? INK : CARD2, gDir == 0 ? BG : INK, H_PDIR, 0, !rmt::running, &fM);
+@@ -1003,6 +1006,7 @@
+ static bool ready = false;
+ static void begin() {
+   ready = true;
++  gVcMohm = prefs.getUShort("vcr", 0); if (gVcMohm > 300) gVcMohm = 0;   // 3.50
+   applyTheme(prefs.getUChar("theme", 1));                // 3.46: default 1 = F1
+   rotMode = prefs.getUChar("c3rot2", 2); if (rotMode > 2) rotMode = 2;   // 3.42: default 2 (rotation 0 is upright on this stand; 3.41 had it upside down)
+   edSlot = 0; edFrom(rmt::nPre ? rmt::presets[0] : "");
+diff -ru a/tools/port_cores3.js b/tools/port_cores3.js
+--- a/tools/port_cores3.js	2026-12-23 01:55:54.618526742 +0000
++++ b/tools/port_cores3.js	2026-12-23 01:55:54.709146284 +0000
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.49";', 'static const char* const APP_VER  = "3.49";   // 3.49 CoreS3: power button during a phone cleaning / break-in always stops it (BLE J); 3.48 CoreS3: Korean font filled, menu says 시계 and 콕핏 / 포뮬러 E; 3.47: 4 screen themes on all devices (cockpit / F1 / WRC / Formula E), the phone app picks them (BLE Y + 1 byte 0..3, INFO THM + THN=4, serial THEME 0..3); 3.46 CoreS3: screen theme picked by the user (F1 / cockpit) in the settings or the app (BLE Y + 1 byte, INFO THM, serial THEME); 3.45 CoreS3: F1 theme screen (black/white/racing red, slanted cards, chequered status line, F1 shift lights); 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.50";', 'static const char* const APP_VER  = "3.50";   // 3.50 CoreS3: motor-side voltage on the screen (line loss from the app, BLE C); 3.49 CoreS3: power button during a phone cleaning / break-in always stops it (BLE J); 3.48 CoreS3: Korean font filled, menu says 시계 and 콕핏 / 포뮬러 E; 3.47: 4 screen themes on all devices (cockpit / F1 / WRC / Formula E), the phone app picks them (BLE Y + 1 byte 0..3, INFO THM + THN=4, serial THEME 0..3); 3.46 CoreS3: screen theme picked by the user (F1 / cockpit) in the settings or the app (BLE Y + 1 byte, INFO THM, serial THEME); 3.45 CoreS3: F1 theme screen (black/white/racing red, slanted cards, chequered status line, F1 shift lights); 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
