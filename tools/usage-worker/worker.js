@@ -500,6 +500,7 @@ async function rkSetNick(env, b) {                     // maker: POST /api/rk/ni
   ]);
   return json({ ok: true, nick });
 }
+const RK_LO = 0.5, RK_HI = 1.25;                        // 3 V 환산 allowed around the type's normal range (the app checks the same, 2026-12-25a; was 1.6)
 const RK_VMAX = 3.05;                                   // ranking: records up to 3 V (DPS reading may show 3.02)
 async function rkPost(req, env) {
   let b; try { b = JSON.parse(await req.text()); } catch (e) { return json({ error: 'bad' }, 400); }
@@ -508,7 +509,7 @@ async function rkPost(req, env) {
   const ty = RK_TYPES[mtype];
   if (!/^[0-9a-f]{32}$/.test(rid) || !/^[0-9A-F]{8,16}$/.test(sid) || !ty || !nick || !(v >= 0.5) || !(hz > 20 && hz < 1200)) return json({ error: 'bad' }, 400);
   if (v > RK_VMAX) return json({ error: 'volt' }, 400);   // ranking: up to 3 V only (user 2026-12-05)
-  const hz3 = hz * 3 / v, lo = ty[0] * 0.5, hi = ty[1] * 1.6;
+  const hz3 = hz * 3 / v, lo = ty[0] * RK_LO, hi = ty[1] * RK_HI;
   if (hz3 < lo || hz3 > hi) return json({ error: 'range' }, 400);
   await devCols(env); await rvkTable(env); await rkTable(env);
   const st = await env.DB.prepare('SELECT act, (SELECT COUNT(*) FROM rvk WHERE rvk.id = sticks.id) AS rv FROM sticks WHERE id = ?1').bind(sid).first();
@@ -522,8 +523,8 @@ async function rkPost(req, env) {
   }
   await env.DB.batch([
     env.DB.prepare(`INSERT INTO rk (rid, sid, nick, mname, mtype, vb, hz, v, hz3, sc, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
-      ON CONFLICT(rid, mname, mtype, vb) DO UPDATE SET sid = ?2, nick = ?3, hz = ?7, v = ?8, hz3 = ?9, sc = ?10, t = ?11 WHERE ?7 > rk.hz`)
-      .bind(rid, sid, nk, mname, mtype, vb, +hz.toFixed(2), +v.toFixed(2), +hz3.toFixed(2), sc, t),
+      ON CONFLICT(rid, mname, mtype, vb) DO UPDATE SET sid = ?2, nick = ?3, hz = ?7, v = ?8, hz3 = ?9, sc = ?10, t = ?11 WHERE ?7 > rk.hz OR rk.hz3 > ?12`)   // an old impossible row never blocks a real one
+      .bind(rid, sid, nk, mname, mtype, vb, +hz.toFixed(2), +v.toFixed(2), +hz3.toFixed(2), sc, t, hi),
     env.DB.prepare('UPDATE rk SET nick = ?2 WHERE rid = ?1').bind(rid, nk),
   ]);
   return json({ ok: true });
@@ -532,10 +533,11 @@ async function rkList(url, env) {
   const m = url.searchParams.get('m') || '', vq = url.searchParams.get('v') || '', rid = url.searchParams.get('rid') || '';
   if (!RK_TYPES[m] || (vq && !/^\d\.\d$/.test(vq))) return json({ error: 'bad' }, 400);
   await rkTable(env);
+  const lo = RK_TYPES[m][0] * RK_LO, hi = RK_TYPES[m][1] * RK_HI;   // rows from before the 1.25 limit stay stored but are not listed
   const r = vq
-    ? await env.DB.prepare('SELECT n, rid, nick, mname, hz, v, hz3, sc, t FROM rk WHERE mtype = ?1 AND vb = ?2 AND v <= ?3 ORDER BY hz DESC LIMIT 100').bind(m, vq, RK_VMAX).all()
-    : await env.DB.prepare('SELECT n, rid, nick, mname, hz, v, MAX(hz3) AS hz3, sc, t FROM rk WHERE mtype = ?1 AND v <= ?2 GROUP BY rid, mname ORDER BY hz3 DESC LIMIT 100').bind(m, RK_VMAX).all();
-  const vs = await env.DB.prepare('SELECT vb, COUNT(*) AS c FROM rk WHERE mtype = ?1 AND v <= ?2 GROUP BY vb ORDER BY vb').bind(m, RK_VMAX).all();
+    ? await env.DB.prepare('SELECT n, rid, nick, mname, hz, v, hz3, sc, t FROM rk WHERE mtype = ?1 AND vb = ?2 AND v <= ?3 AND hz3 BETWEEN ?4 AND ?5 ORDER BY hz DESC LIMIT 100').bind(m, vq, RK_VMAX, lo, hi).all()
+    : await env.DB.prepare('SELECT n, rid, nick, mname, hz, v, MAX(hz3) AS hz3, sc, t FROM rk WHERE mtype = ?1 AND v <= ?2 AND rk.hz3 BETWEEN ?3 AND ?4 GROUP BY rid, mname ORDER BY 7 DESC LIMIT 100').bind(m, RK_VMAX, lo, hi).all();
+  const vs = await env.DB.prepare('SELECT vb, COUNT(*) AS c FROM rk WHERE mtype = ?1 AND v <= ?2 AND hz3 BETWEEN ?3 AND ?4 GROUP BY vb ORDER BY vb').bind(m, RK_VMAX, lo, hi).all();
   const rows = (r.results || []).map(x => ({ n: x.n, nick: x.nick, mname: x.mname, hz: x.hz, v: x.v, hz3: x.hz3, sc: x.sc, t: x.t, me: !!rid && x.rid === rid ? 1 : 0 }));
   return json({ rows, vs: (vs.results || []).map(x => [x.vb, x.c]) }, 200, { 'Cache-Control': 'no-store' });
 }
