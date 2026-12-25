@@ -1,9 +1,9 @@
 {
- "ver": "3.50",
- "size": 2130464,
- "sha256": "0de085a4cbce6f113e0b7d99448bb7ba7dfc73a2cd33500b605a4dc88f2338e7",
- "sig": "tPs5KAcLVTmhbOdVVrtriRRI4BjCIHngRtN_7dfZtxOgFrSHDI3IIlC2jkl0zzhxiToCPWj7XywTLn19H1B9jA",
+ "ver": "3.51",
+ "size": 2137104,
+ "sha256": "cf6777da9ab8f1303c1b479ef4cd1d6a240db55b7a2dede68e7f001ead81aa7d",
+ "sig": "NBkHrCBMAA13bfoABVeJRZEsntp_PQC_CC41s-QhBRZq3zv_d6VXHwyI6QcywYink5rUXuQjnX4L2IQS_f9l_g",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.50.app.bin",
- "note": "화면에 모터 쪽 전압 · 설정에서 선 손실 보정 (폰 없이도)"
+ "bin": "fw/PanoCheck-C3-3.51.app.bin",
+ "note": "이지모드 · 전압과 전류를 맞추고 정방향·역방향 아이콘으로 바로 돌리기"
 }
