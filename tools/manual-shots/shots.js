@@ -1,13 +1,15 @@
-// 설명서 그림(manual/*.jpg) 다시 찍기 (콕핏 화면, 2026-12-04): 저장소 폴더에서 python3 -m http.server 8765, 그다음 node tools/manual-shots/shots.js
+// 설명서 그림(manual/*.jpg) 다시 찍기 (기본 F1 화면, 2026-12-26): 저장소 폴더에서 python3 -m http.server 8765, 그다음 node tools/manual-shots/shots.js
 // 가짜 스틱·DPS는 tools/guide-video/sim.js를 씀. 결과는 manual/에 바로 저장.
 const path = require('path');
 const { open, quickStick, quickDps } = require('../guide-video/lib');
 const OUT = path.join(__dirname, '..', '..', 'manual');
-const shot = async (p, sel, name) => {
-  await p.addStyleTag({ content: '#toast{display:none!important}' });
+const shot = async (p, sel, name) => {     // 요소 하나: 고정된 제목줄·조작대가 겹쳐 찍히지 않게 숨김
+  const dock = typeof sel === 'string' && /Dock/.test(sel);
+  const st = await p.addStyleTag({ content: '#toast{display:none!important} header{position:static!important}' + (dock ? '' : ' .dock{visibility:hidden!important}') });
   const l = typeof sel === 'string' ? p.locator(sel).first() : sel;
   await l.scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
   await l.screenshot({ path: path.join(OUT, name + '.jpg'), quality: 88, type: 'jpeg' });
+  await st.evaluate(el => el.remove());
   console.log('saved', name);
 };
 const cardOf = (p, sel) => p.locator(sel).locator('xpath=ancestor-or-self::div[contains(concat(" ",normalize-space(@class)," ")," card ")][1]');
@@ -75,6 +77,11 @@ const pickMtype = async (p, k = 'hyper') => {          // 파노측정 들어갈
   await shot(p, '#dyCard', 'm-dyno');
   await p.evaluate(() => { location.hash = '#home'; }); await S.wait(1500);
   await shot(p, '#homeHud', 'home-meas');                    // 재는 중: 계기판 대신 큰 숫자
+  for (const th of ['ck', 'wrc', 'fe', 'f1']) {              // 화면 테마 4개 (앱 2026-12-21c), 끝나면 기본 F1
+    await p.evaluate(t => document.querySelector(`#segTheme [data-v="${t}"]`).click(), th); await S.wait(1500);
+    await p.addStyleTag({ content: '#toast{display:none!important}' });
+    await p.screenshot({ path: path.join(OUT, 'theme-' + th + '.jpg'), quality: 85, type: 'jpeg', clip: { x: 0, y: 0, width: 390, height: 600 } }); console.log('saved theme', th);
+  }
   await p.evaluate(() => { location.hash = '#measure'; }); await S.wait(600);
   await p.locator('#psuOut').click(); await S.wait(4500);
   await p.evaluate(() => { location.hash = '#home'; }); await S.wait(3500);
@@ -103,9 +110,12 @@ const pickMtype = async (p, k = 'hyper') => {          // 파노측정 들어갈
   await shot(p, cardOf(p, '#bTl'), 'breakin');             // 설정 카드 (앱 2026-12-05b)
   await p.evaluate(() => { document.querySelectorAll('#breakin details.fold, details.fold').forEach(d => d.open = true); }); await S.wait(300);
   await p.evaluate(() => { location.hash = '#settings'; }); await S.wait(1500);
-  if (await p.locator('#nickCard').isVisible()) { await p.fill('#nickIn', '야멍멍'); await shot(p, '#nickCard', 'set-name'); }
+  if (await p.locator('#nickCard').isVisible()) { await p.fill('#nickIn', '내 스틱'); await shot(p, '#nickCard', 'set-name'); }
   await shot(p, p.locator('#vWt').locator('xpath=ancestor::div[contains(@class,"set-row")][1]'), 'set-wait');
   await shot(p, p.locator('#vClk').locator('xpath=ancestor::div[contains(@class,"set-row")][1]'), 'set-clock');
+  const row = id => p.locator(id).locator('xpath=ancestor::div[contains(@class,"set-row")][1]');
+  await p.evaluate(() => { document.getElementById('segTheme').closest('.set-row').style.padding = '12px'; });
+  await shot(p, row('#segTheme'), 'set-theme');             // 화면 테마
   console.log('errors:', S.errs);
   await S.close();
 })();
