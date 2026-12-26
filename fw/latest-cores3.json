@@ -1,9 +1,9 @@
 {
- "ver": "3.52",
- "size": 2139040,
- "sha256": "1c9e3178e4742503fdc5052478b915a70a147244759381a49bbd65cb84bc96a1",
- "sig": "hOElUtm9zuqPHkj9jJcuJ6HrPDbrcPSQ4H2RfTS6fviBL_I3iEmQhrLdF6eZhKPV488zeXYPBEo8dHZgZIq2eA",
+ "ver": "3.53",
+ "size": 2139296,
+ "sha256": "f749c05bfe0ffd4045c25cf6fe5467d4bff6ce5195968b98077d2a0fb3c6c03d",
+ "sig": "KKl1bDLVq0RSM5-gVUNRiGHDKIw91ZOm-CXyuPHlJOQRK3A5WyU2JUeeQzw8WwPJwYBClSonEZSJwQlGtBZEHQ",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.52.app.bin",
- "note": "CoreS3가 멈추면 출력을 끄고 저절로 다시 켜기 · 전원공급기 USB 오류 바로 복구"
+ "bin": "fw/PanoCheck-C3-3.53.app.bin",
+ "note": "CoreS3가 멈추면 출력을 끄고 저절로 다시 켜기 · 설정에서 블루투스 잠금 풀기"
 }
