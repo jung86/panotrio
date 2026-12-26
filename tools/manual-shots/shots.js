@@ -103,7 +103,7 @@ const pickMtype = async (p, k = 'hyper') => {          // 파노측정 들어갈
   await shot(p, cardOf(p, '#bTl'), 'breakin');             // 설정 카드 (앱 2026-12-05b)
   await p.evaluate(() => { document.querySelectorAll('#breakin details.fold, details.fold').forEach(d => d.open = true); }); await S.wait(300);
   await p.evaluate(() => { location.hash = '#settings'; }); await S.wait(1500);
-  if (await p.locator('#nickCard').isVisible()) { await p.fill('#nickIn', '야멍멍'); await shot(p, '#nickCard', 'set-name'); }
+  if (await p.locator('#nickCard').isVisible()) { await p.fill('#nickIn', '내 스틱'); await shot(p, '#nickCard', 'set-name'); }
   await shot(p, p.locator('#vWt').locator('xpath=ancestor::div[contains(@class,"set-row")][1]'), 'set-wait');
   await shot(p, p.locator('#vClk').locator('xpath=ancestor::div[contains(@class,"set-row")][1]'), 'set-clock');
   console.log('errors:', S.errs);
