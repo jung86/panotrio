@@ -1,9 +1,9 @@
 {
- "ver": "3.51",
- "size": 2137104,
- "sha256": "cf6777da9ab8f1303c1b479ef4cd1d6a240db55b7a2dede68e7f001ead81aa7d",
- "sig": "NBkHrCBMAA13bfoABVeJRZEsntp_PQC_CC41s-QhBRZq3zv_d6VXHwyI6QcywYink5rUXuQjnX4L2IQS_f9l_g",
+ "ver": "3.53",
+ "size": 2139296,
+ "sha256": "f749c05bfe0ffd4045c25cf6fe5467d4bff6ce5195968b98077d2a0fb3c6c03d",
+ "sig": "KKl1bDLVq0RSM5-gVUNRiGHDKIw91ZOm-CXyuPHlJOQRK3A5WyU2JUeeQzw8WwPJwYBClSonEZSJwQlGtBZEHQ",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.51.app.bin",
- "note": "이지모드 · 전압과 전류를 맞추고 정방향·역방향 아이콘으로 바로 돌리기"
+ "bin": "fw/PanoCheck-C3-3.53.app.bin",
+ "note": "CoreS3가 멈추면 출력을 끄고 저절로 다시 켜기 · 설정에서 블루투스 잠금 풀기"
 }

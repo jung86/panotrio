@@ -1,0 +1,92 @@
+--- a/build.sh
++++ b/build.sh
+@@ -1,18 +1,18 @@
+ #!/bin/bash
+-# firmware 3.52 (CoreS3 only): stuck main loop noticed and restarted (오류 #130), USB errors of the supply cleared at once.
+-# shared source build-3.29-p2/PanoTrio + build-3.52-src/new (3.51 CoreS3 files + 3.52 changes);
+-# S3 -> build-3.52, Plus2 -> build-3.52-p2, CoreS3 (port script) -> build-3.52-c3. Arg: "s3 p2 c3" (default all)
++# firmware 3.53 (CoreS3 only): 3.52 + Bluetooth lock can be removed on the CoreS3 settings screen. From 3.52: stuck main loop noticed and restarted (오류 #130), USB errors of the supply cleared at once.
++# shared source build-3.29-p2/PanoTrio + build-3.53-src/new (3.51 CoreS3 files + 3.53 changes);
++# S3 -> build-3.53, Plus2 -> build-3.53-p2, CoreS3 (port script) -> build-3.53-c3. Arg: "s3 p2 c3" (default all)
+ cd "/c/Users/Sung Hi/Documents/motorcleaner"
+ CLI="/c/Users/Sung Hi/AppData/Local/Programs/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe"
+ B="${1:-c3}"
+ prep() { rm -rf $1/PanoTrio $1/out; mkdir -p $1/PanoTrio $1/tools
+   cp build-3.29-p2/PanoTrio/*.ino build-3.29-p2/PanoTrio/*.h build-3.29-p2/PanoTrio/*.c $1/PanoTrio/
+-  cp build-3.52-src/new/PanoTrio/* $1/PanoTrio/; }
++  cp build-3.53-src/new/PanoTrio/* $1/PanoTrio/; }
+ for b in $B; do case $b in
+-s3) prep build-3.52; ( "$CLI" compile --fqbn "m5stack:esp32:m5stack_sticks3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=8M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=opi,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path build-3.52/bp --output-dir build-3.52/out build-3.52/PanoTrio > build-3.52/compile.log 2>&1; echo "EXIT $?" >> build-3.52/compile.log ) & ;;
+-p2) prep build-3.52-p2; ( "$CLI" compile --fqbn "m5stack:esp32:m5stack_stickc_plus2:PSRAM=enabled,PartitionScheme=default_8MB" --build-path build-3.52-p2/bp --output-dir build-3.52-p2/out build-3.52-p2/PanoTrio > build-3.52-p2/compile.log 2>&1; echo "EXIT $?" >> build-3.52-p2/compile.log ) & ;;
+-c3) prep build-3.52-c3; cp build-3.52-src/new/tools/port_cores3.js build-3.52-c3/tools/; node build-3.52-c3/tools/port_cores3.js build-3.52-c3/PanoTrio || exit 1
+-    ( "$CLI" compile --fqbn "m5stack:esp32:m5stack_cores3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=16M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=enabled,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path build-3.52-c3/bp --output-dir build-3.52-c3/out build-3.52-c3/PanoTrio > build-3.52-c3/compile.log 2>&1; echo "EXIT $?" >> build-3.52-c3/compile.log ) & ;;
++s3) prep build-3.53; ( "$CLI" compile --fqbn "m5stack:esp32:m5stack_sticks3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=8M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=opi,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path build-3.53/bp --output-dir build-3.53/out build-3.53/PanoTrio > build-3.53/compile.log 2>&1; echo "EXIT $?" >> build-3.53/compile.log ) & ;;
++p2) prep build-3.53-p2; ( "$CLI" compile --fqbn "m5stack:esp32:m5stack_stickc_plus2:PSRAM=enabled,PartitionScheme=default_8MB" --build-path build-3.53-p2/bp --output-dir build-3.53-p2/out build-3.53-p2/PanoTrio > build-3.53-p2/compile.log 2>&1; echo "EXIT $?" >> build-3.53-p2/compile.log ) & ;;
++c3) prep build-3.53-c3; cp build-3.53-src/new/tools/port_cores3.js build-3.53-c3/tools/; node build-3.53-c3/tools/port_cores3.js build-3.53-c3/PanoTrio || exit 1
++    ( "$CLI" compile --fqbn "m5stack:esp32:m5stack_cores3:UploadSpeed=921600,USBMode=hwcdc,CDCOnBoot=cdc,MSCOnBoot=default,DFUOnBoot=default,UploadMode=default,CPUFreq=240,FlashMode=qio,FlashSize=16M,PartitionScheme=default_8MB,DebugLevel=none,PSRAM=enabled,LoopCore=1,EventsCore=1,EraseFlash=none,JTAGAdapter=default" --build-path build-3.53-c3/bp --output-dir build-3.53-c3/out build-3.53-c3/PanoTrio > build-3.53-c3/compile.log 2>&1; echo "EXIT $?" >> build-3.53-c3/compile.log ) & ;;
+ esac; done
+ wait
+-for d in build-3.52 build-3.52-p2 build-3.52-c3; do [ -f $d/compile.log ] && { echo "== $d"; grep -h "error" $d/compile.log | head -20; tail -n 3 $d/compile.log; }; done
++for d in build-3.53 build-3.53-p2 build-3.53-c3; do [ -f $d/compile.log ] && { echo "== $d"; grep -h "error" $d/compile.log | head -20; tail -n 3 $d/compile.log; }; done
+--- a/new/PanoTrio/PanoTrio.ino
++++ b/new/PanoTrio/PanoTrio.ino
+@@ -51,7 +51,7 @@
+ #define LP(n) do { gLoopAt = (n); } while (0)
+ static char gHang[16] = "";
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.52";
++static const char* const APP_VER  = "3.53";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+--- a/new/PanoTrio/pano_c3ui.h
++++ b/new/PanoTrio/pano_c3ui.h
+@@ -249,7 +249,7 @@
+ }
+ static const char* rotName() { return rotMode == 1 ? "전원 스위치 위" : rotMode == 2 ? "전원 스위치 아래" : "자동"; }
+ 
+-enum : uint8_t { R_MODE = 1, R_RANGE, R_BRIGHT, R_DIM, R_OFF, R_WIFI, R_REMOTE, R_INFO, R_POWER, R_ROT, R_LEDT, R_CHIME, R_CLK, R_CLK12, R_CLKBAT, R_CLKBR, R_THEME, R_VC,
++enum : uint8_t { R_MODE = 1, R_RANGE, R_BRIGHT, R_DIM, R_OFF, R_WIFI, R_REMOTE, R_INFO, R_POWER, R_ROT, R_LEDT, R_CHIME, R_CLK, R_CLK12, R_CLKBAT, R_CLKBR, R_THEME, R_VC, R_LOCK,
+                  E_SLOT = 20, E_STAGE, E_AMP, E_CHK, E_TGTON, E_TGT, E_REP, E_REST, E_V, E_SEC, E_DIR, E_COOL, E_DEL, P_V, P_I, P_VC };
+ static bool calOpen() { return mod == M_STEP && modFor == P_VC; }   // 3.50: the supply's voltage stands still while the motor voltage is measured
+ 
+@@ -370,6 +370,12 @@
+         openStep(P_VC, 0, "모터 단자에서 잰 전압", roundf(motV(s) * 100) / 100, fmaxf(0, s.v - 0.3f * s.i), s.v, 0.01f, 2, "V"); }
+       break;
+     case R_POWER: powerOffNow(); break;
++    case R_LOCK:                                          // 3.53: the same as A + B for 3 s on a stick; an activated CoreS3 has no A / B
++      gLockKey = 0; prefs.putULong("lockkey", 0); gUnlocked = true;
++      toast("블루투스 잠금을 풀었어요");
++      if (Serial) Serial.printf("BT lock removed (screen)\n");
++      bleUpdateInfo(true);
++      break;
+     case E_SLOT: if (i >= 0 && i < 3) { edSlot = i; edFrom(i < rmt::nPre ? rmt::presets[i] : ""); edDirty = false; scroll = 0; } break;
+     case E_STAGE: {
+       const int s = modArg;
+@@ -882,6 +888,7 @@
+   { const uint8_t ns = rmt::netState; if (!rmt::enabled()) strcpy(r, "폰 앱에서 설정"); else snprintf(r, sizeof(r), "%.18s · %s", rmt::ssid, ns >= 2 ? "연결됨" : "연결 중"); row(i++, "와이파이", r, 0, 0, rmt::enabled() && ns >= 2 ? GOOD : 0, false); }
+   { const uint8_t ns = rmt::netState; row(i++, "원격 길들이기", !rmt::enabled() ? "꺼짐" : ns == 3 ? "서버 연결됨" : ns == 4 ? "서버가 거절함" : "연결 중", 0, 0, ns == 3 ? GOOD : ns == 4 ? BAD : 0, false); }
+   row(i++, "폰 앱", bleConn ? "연결됨" : usbLink ? "USB로 연결됨" : "연결 안 됨", 0, 0, bleConn || usbLink ? ACC : 0, false);
++  if (gLockKey) row(i++, "블루투스 잠금 풀기", "잠김", R_LOCK, 0, WARN);   // 3.53: only while a phone has locked it
+   snprintf(r, sizeof(r), "%s · %s", APP_VER, gDevId); row(i++, "기기 정보", r, 0, 0, 0, false);
+   row(i++, "화면 방향", rotName(), R_ROT, 0);
+   row(i++, "정역 LED 점검", "눌러서 3초 켜기", R_LEDT, 0);
+@@ -1091,6 +1098,7 @@
+         case R_ROT: openPick(R_ROT, 0, "화면 방향", "자동은 세운 방향을 보고 돌려요 (길들이기 중엔 그대로)", 3, rotMode); setOpt(0, "자동", ""); setOpt(1, "전원 스위치 위", ""); setOpt(2, "전원 스위치 아래", ""); break;
+         case R_THEME: openPick(R_THEME, 0, "화면 테마", "폰 앱 화면도 바뀌어요", 4, (ck::gTheme + 3) % 4); setOpt(0, "F1", "검정 · 레드"); setOpt(1, "WRC", "파랑 · 노랑"); setOpt(2, "포뮬러 E", "검정 · 파랑"); setOpt(3, "콕핏", "이전 화면"); break;
+         case R_LEDT: ledTestUntil = millis() + 3000; toast("LED 3초 켜요"); break;
++        case R_LOCK: openAsk(R_LOCK, 0, "블루투스 잠금 풀기", "잠금을 풀까요? 다른 폰에서도 바꿀 수 있어요.", "풀기"); break;
+         case R_POWER: openAsk(R_POWER, 0, "전원 끄기", "CoreS3를 끌까요? 켤 땐 옆 전원 버튼을 눌러요.", "끄기"); break;
+         case E_SLOT: if (edDirty) { toast("먼저 저장하거나 ‹ 로 버리세요"); break; } openPick(E_SLOT, 0, "편집할 프리셋", nullptr, 3, edSlot); for (int k = 0; k < 3; ++k) { char sm[80] = "비어 있음"; if (k < rmt::nPre && rmt::presets[k][0]) rmt::preSummary(rmt::presets[k], sm, sizeof(sm)); char l[8]; snprintf(l, sizeof(l), "P%d", k + 1); setOpt(k, l, sm); } break;
+         case E_STAGE: if (a == 99) { if (ed.ns < 10) { ed.st[ed.ns] = ed.ns ? ed.st[ed.ns - 1] : rmt::Stage{ 2.0f, 120, 0, 30 }; ed.ns++; edDirty = true; } } else openStage(a); break;
+--- a/new/tools/port_cores3.js
++++ b/new/tools/port_cores3.js
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.52";', 'static const char* const APP_VER  = "3.52";   // 3.52 CoreS3: a stuck main loop is noticed (output off, restart, place in INFO HNG); 3.51 CoreS3: easy mode screen; 3.50 CoreS3: motor-side voltage on the screen (line loss from the app, BLE C); 3.49 CoreS3: power button during a phone cleaning / break-in always stops it (BLE J); 3.48 CoreS3: Korean font filled, menu says 시계 and 콕핏 / 포뮬러 E; 3.47: 4 screen themes on all devices (cockpit / F1 / WRC / Formula E), the phone app picks them (BLE Y + 1 byte 0..3, INFO THM + THN=4, serial THEME 0..3); 3.46 CoreS3: screen theme picked by the user (F1 / cockpit) in the settings or the app (BLE Y + 1 byte, INFO THM, serial THEME); 3.45 CoreS3: F1 theme screen (black/white/racing red, slanted cards, chequered status line, F1 shift lights); 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.53";', 'static const char* const APP_VER  = "3.53";   // 3.52 CoreS3: a stuck main loop is noticed (output off, restart, place in INFO HNG); 3.51 CoreS3: easy mode screen; 3.50 CoreS3: motor-side voltage on the screen (line loss from the app, BLE C); 3.49 CoreS3: power button during a phone cleaning / break-in always stops it (BLE J); 3.48 CoreS3: Korean font filled, menu says 시계 and 콕핏 / 포뮬러 E; 3.47: 4 screen themes on all devices (cockpit / F1 / WRC / Formula E), the phone app picks them (BLE Y + 1 byte 0..3, INFO THM + THN=4, serial THEME 0..3); 3.46 CoreS3: screen theme picked by the user (F1 / cockpit) in the settings or the app (BLE Y + 1 byte, INFO THM, serial THEME); 3.45 CoreS3: F1 theme screen (black/white/racing red, slanted cards, chequered status line, F1 shift lights); 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
