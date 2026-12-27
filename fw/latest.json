@@ -1,9 +1,9 @@
 {
- "ver": "3.47",
- "size": 1077504,
- "sha256": "9b43f7d150da35d88bf0531a4e06dc736841e058860063a635a198ac076df3ce",
- "sig": "sv3r7pu3tT0mPYoahIcZhX7FewAycdbxxxfhgjuUlE-muNxKC_P0nA3Ht5m7yM1Y6lKGJstKnvjpYn2GtXTa0w",
+ "ver": "3.56",
+ "size": 1085456,
+ "sha256": "bd28601a771001906a2fd876afadb51c33d11edaf98a17db9529f7ca59b6ab9e",
+ "sig": "Tbe3gsy5V0Syw2b3mndetOJ2NHwFInKFD_VCP6uVP4lZ-rkQGsVQo4Lm0A8zdHuM1Q2OINof9Tg3LiG9orSNFg",
  "min": "3.13",
- "bin": "fw/PanoCheck-3.47.app.bin",
- "note": "화면 테마 4가지 (콕핏 · F1 · WRC · 포뮬러E), 폰 앱에서 고르면 기계도 따라가요"
+ "bin": "fw/PanoCheck-3.56.app.bin",
+ "note": "약한 진동도 재서 모터에서 더 떨어져도 파노가 나와요 (노란 FAR 표시) · 모드를 바꿀 때 절반 값 고침"
 }
