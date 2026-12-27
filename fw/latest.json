@@ -1,9 +1,9 @@
 {
- "ver": "3.47",
- "size": 1077504,
- "sha256": "9b43f7d150da35d88bf0531a4e06dc736841e058860063a635a198ac076df3ce",
- "sig": "sv3r7pu3tT0mPYoahIcZhX7FewAycdbxxxfhgjuUlE-muNxKC_P0nA3Ht5m7yM1Y6lKGJstKnvjpYn2GtXTa0w",
+ "ver": "3.57",
+ "size": 1078768,
+ "sha256": "d2bda10b58bd53ae0208f94c33ece38dbde85a958b139ca18a3b0d330c43ac2b",
+ "sig": "TsHQyXvcLM-fo5UVFSHG3EXOM75kaEBomCEJAt6yWgF5W76TxvaveQGvCyEeT4nuAytZnLziuNHj3pEMFBHLYw",
  "min": "3.13",
- "bin": "fw/PanoCheck-3.47.app.bin",
- "note": "화면 테마 4가지 (콕핏 · F1 · WRC · 포뮬러E), 폰 앱에서 고르면 기계도 따라가요"
+ "bin": "fw/PanoCheck-3.57.app.bin",
+ "note": "측정 중에 모드를 바꿔도 파노가 절반으로 안 떨어져요"
 }
