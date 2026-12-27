@@ -1,9 +1,9 @@
 {
- "ver": "3.54",
- "size": 2141904,
- "sha256": "f20706113ad5ae34db1aaa73a98195e1667ab16f1f17f15d6db3586ed66cea02",
- "sig": "BRwsmgt9Lrbfj_29cufSSJNZL0oJ6WTJx33jii0NaeuVlr1yn7XAUaFSbvqHNVj4_6R2NuxI7YP4cZSqDb30YA",
+ "ver": "3.55",
+ "size": 2143072,
+ "sha256": "eccc0b966c9d67f256974e32a49a31b1f57795558a189ce49aa1088f4042f6fa",
+ "sig": "bSPSispjWtIFoNra-fzNuqhGN7oInljB78xJYcdjbgskSD34Ch3Is2_4MVViuPHPMjrWIcbqlyS8OvZ9zIvldw",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.54.app.bin",
- "note": "화면 터치가 잘 안 먹고 늦던 것 고침 · 도는 중에 측정 모드를 바꿔도 파노가 절반으로 안 떨어져요"
+ "bin": "fw/PanoCheck-C3-3.55.app.bin",
+ "note": "폰에서 바꾼 길들이기 설정을 바로 저장 · 화면 터치가 잘 안 먹고 늦던 것 고침 · 도는 중에 측정 모드를 바꿔도 파노가 절반으로 안 떨어져요"
 }
