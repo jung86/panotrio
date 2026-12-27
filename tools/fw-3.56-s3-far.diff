@@ -1,0 +1,485 @@
+--- a/PanoTrio/PanoTrio.ino
++++ b/PanoTrio/PanoTrio.ino
+@@ -51,7 +51,7 @@
+ #define LP(n) do { gLoopAt = (n); } while (0)
+ static char gHang[16] = "";
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.55";
++static const char* const APP_VER  = "3.56";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -1015,6 +1015,8 @@
+   if (Serial) Serial.printf("RUN stop %lu s\n", (unsigned long)((gRunStop - gRunT0) / 1000u));
+ }
+ 
++#include "pano_far.h"                                    // 3.56: weak vibration / sound from a distance
++
+ // ---- VIB only ----
+ static void stepVib(uint32_t now) {
+   static uint32_t last = 0;
+@@ -1030,6 +1032,14 @@
+   pano::Estimate v = vibEstimate(n, seg);
+   if (!v.valid && seg > 1) v = vibEstimate(n, 1);      // not enough samples yet / changing speed
+   v = keepUp(v);
++  if (v.valid && v.level >= VIB_MIN_MG) farStrong(now);
++  else if (farVibStep(now) && farHz > 0) {                // 3.56: weak but steady line: motor further away
++    runOn(now); gLastValidMs = now; gPrevHz = 0;
++    farShow(false);
++    pano::Estimate fv; fv.valid = true; fv.freq = farHz; fv.level = farMg; pano::Estimate no;
++    logLine("FARVIB", fv, no, farHz);
++    return;
++  }
+   setVib(v);
+   if (v.valid) runOn(now); else if (now - gRunSeen > 1500u) runOff();   // 3.31: run time
+   if (steadyReading(v)) {
+@@ -1273,7 +1283,7 @@
+   return true;
+ }
+ 
+-static void resetBoth() { runOff(); bs = BS_WAIT; bsStreak = 0; bsLost = 0; bsVibHz = 0; bsVibRaw = 0; bsSaved.have = false; gHoldG = 255; gHoldAt = 0; }
++static void resetBoth() { farReset(); runOff(); bs = BS_WAIT; bsStreak = 0; bsLost = 0; bsVibHz = 0; bsVibRaw = 0; bsSaved.have = false; gHoldG = 255; gHoldAt = 0; }
+ 
+ // a measurement just ended: keep the score the app sent in its last 10 s for the big display
+ // (fresh = false: the motor ran again only briefly without a new measurement, the old score stays)
+@@ -1365,6 +1375,13 @@
+         const pano::Estimate sq = micQuick();
+         if (micHit(sq)) e = sq;
+       }
++      if (e.valid) farStrong(now);
++      else if (farStep(now)) {                           // 3.56: weak but steady: the result is shown at once (it was already followed for 2 s)
++        if (bs == BS_WAIT) { gHoldG = 255; gHoldAt = 0; }
++        bs = BS_RESULT; bsStreak = 0; bsLost = 0; bsLastMeasure = now; bsVibHz = bsVibRaw = farHz;
++        runOn(now); farShow(gMode == MODE_MIC); saveView(); farLog();
++        break;
++      }
+       if (e.valid) {
+         // 3.9: wake the microphone early (it needs ~2.6 s of sound) only on the 2nd hit in a row. A single weak hit
+         // from the desk / PC (a ~150 Hz line just over the limit) woke it every few seconds while the stick lay still.
+@@ -1424,6 +1441,18 @@
+       last = now;
+       // still running at the same speed? (a stop or a speed change ends this result)
+       pano::Estimate q = quickVib();
++      if (farOnScreen) {                                 // 3.56: a weak result: follow the same line
++        if (q.valid && !bgMasks(q)) {                    // the motor is close now: measure it the normal way
++          farOnScreen = false; farStrong(now); bs = BS_HOLD; bsStreak = 0; bsVibHz = bsVibRaw = 0; runOn(now);
++          break;
++        }
++        if (farStep(now)) { bsLost = 0; runOn(now); bsVibHz = bsVibRaw = farHz; bsLastMeasure = now; farShow(gMode == MODE_MIC); saveView(); farLog(); }
++        else if (farHz <= 0) {                           // gone, or another speed: keep the value on screen as HOLD
++          farOnScreen = false; runOff(); bs = BS_HOLD; bsStreak = 0; holdBegin(now, true); setStatus("HOLD (motor stopped)", TFT_LIGHTGREY);
++        }
++        break;
++      }
++      if (q.valid) farStrong(now);
+       bool steady = q.valid && (harmonicOf(q.freq, bsVibHz, 0.07f) > 0 || harmonicOf(q.freq, bsVibRaw, 0.07f) > 0);
+       if (!steady && q.valid) { const pano::Estimate u = keepUp(q); steady = u.freq != q.freq && fabsf(u.freq - bsVibHz) <= 0.07f * bsVibHz; }   // 3.54
+       if (!steady && gMode == MODE_MIC) {                // 3.12: sound mode: the same sound keeps the result
+@@ -1522,7 +1551,7 @@
+ // ---- user settings from the app:  id 1 brightness, 2 vibration threshold (mg), 3 wait (0.1 s),
+ //      4 red value (Hz, 0 = off), 5 sound threshold (x10), 6 dim after (s, 0 = off),
+ //      7 power off after (min, 0 = off), 8 idle power save (0/1), 9 = back to defaults,
+-//      10 standby screen (1 = off, 0 = dimmed)
++//      10 standby screen (1 = off, 0 = dimmed), 16 far measuring (0/1, 3.56)
+ static void bleUpdateInfo(bool notify);
+ 
+ // ---- motor-type search window (see gWinLo): set from the app ('W'), the PC ('WIN lo hi') or cleared by itself
+@@ -1577,6 +1606,7 @@
+   gOffMin = prefs.getUChar("offMin", 10);
+   gSave   = prefs.getUChar("psave", 1) != 0;
+   gSbOff  = prefs.getUChar("sboff", 1) != 0;
++  gFarOn  = prefs.getUChar("far", 1) != 0;
+   gRelayHigh = prefs.getUChar("rlyhi", 1) != 0;
+   gClk    = prefs.getUChar("clk", 1) != 0;
+   gClk12  = prefs.getUChar("clk12", 0) != 0;
+@@ -1621,6 +1651,7 @@
+     case 7: gOffMin = (uint8_t)clampI(val, 0, 60); prefs.putUChar("offMin", gOffMin); break;
+     case 8: gSave = val != 0; prefs.putUChar("psave", gSave ? 1 : 0); break;
+     case 10: gSbOff = val != 0; prefs.putUChar("sboff", gSbOff ? 1 : 0); gDimmed = false; M5.Display.setBrightness(gBright); break;
++    case 16: gFarOn = val != 0; prefs.putUChar("far", gFarOn ? 1 : 0); farReset(); if (bs == BS_RESULT && farOnScreen) resetBoth(); break;   // 3.56
+     case 12: gClk = val != 0; prefs.putUChar("clk", gClk ? 1 : 0); break;
+     case 13: gClk12 = val != 0; prefs.putUChar("clk12", gClk12 ? 1 : 0); break;
+     case 14: gClkBat = val != 0; prefs.putUChar("clkbat", gClkBat ? 1 : 0); break;
+@@ -1629,7 +1660,7 @@
+     case 9:
+       prefs.putUChar("bright", 170); prefs.putUShort("vibmg", 40); prefs.putUChar("wait10", 25);
+       prefs.putUShort("hot", 550); prefs.putUChar("mic10", 40);
+-      prefs.putUShort("dimS", 30); prefs.putUChar("offMin", 10); prefs.putUChar("psave", 1); prefs.putUChar("sboff", 1);
++      prefs.putUShort("dimS", 30); prefs.putUChar("offMin", 10); prefs.putUChar("psave", 1); prefs.putUChar("sboff", 1); prefs.putUChar("far", 1);
+       prefs.putUChar("clk", 1); prefs.putUChar("clk12", 0); prefs.putUChar("clkbat", 0); prefs.putUChar("clkbr", 40);
+       loadUserSettings(); gDimmed = false; M5.Display.setBrightness(gBright);
+       break;
+@@ -1643,6 +1674,7 @@
+ 
+ // ---- battery saving: dim the screen, slow the CPU and finally switch off while nothing happens
+ static bool motorRunning(uint32_t now) {
++  if (farLong(now)) return false;                          // 3.56: a faint line for more than 15 min does not keep the stick awake
+   if (gMode == MODE_VIB) return gLastValidMs && now - gLastValidMs < 3000;
+   return bs == BS_COUNT || bs == BS_RESULT;
+ }
+@@ -1885,7 +1917,7 @@
+   char win[32];                                          // WIN=1: 'W' supported; WL=lo-hi while a window is set; WX=1 after it cleared itself
+   snprintf(win, sizeof(win), ";WIN=1%s%s%s", winOn() ? ";WL=" : "", winOn() ? rangeName() : "", gWinAuto ? ";WX=1" : "");
+   char rm[320] = ""; rmtInfo(rm, sizeof(rm));          // 3.32: + ";RPL=1;CMS=nn" with the ripple board; 3.38: + ";CMR=…;CMT=…" measured values
+-  char thm[16]; snprintf(thm, sizeof(thm), ";THM=%d;THN=%d", (int)ck::gTheme, (int)ck::THEMES);   // 3.46 CoreS3, 3.47 all: theme 0 cockpit / 1 F1 / 2 WRC / 3 FE, THN = how many
++  char thm[24]; snprintf(thm, sizeof(thm), ";THM=%d;THN=%d%s", (int)ck::gTheme, (int)ck::THEMES, !FAR_HW ? "" : gFarOn ? ";FAR=1" : ";FAR=0");   // 3.46 CoreS3, 3.47 all: theme 0 cockpit / 1 F1 / 2 WRC / 3 FE, THN = how many
+   char vc[20] = ""; if (PANO_C3) snprintf(vc, sizeof(vc), ";VC=%u%s", (unsigned)gVcMohm, gVcHere ? ";VCL=1" : "");   // 3.50 CoreS3: line loss in use (mOhm), VCL=1 set on the CoreS3
+   char s[700];
+   const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
+--- a/PanoTrio/pano_dsp.h
++++ b/PanoTrio/pano_dsp.h
+@@ -137,6 +137,58 @@
+     return e;
+   }
+ 
++  // ---- far measuring (3.56): every line that stands clearly above its surroundings -----
++  // Unlike estimateVib() no level limit and no "strongest wins": the caller follows the lines over time.
++  // snr = peak power over the median of the neighbourhood (~+-32 bins). x and y share one FFT.
++  struct Line { float f, mg, snr; };
++  int vibLines(const Ring16& x, const Ring16& y, const Ring16& z, int n, int segments, float fs,
++               float fmin, float fmax, float lsbPerG, float snrMin, Line* out, int maxN) {
++    if (n > kMaxFft || n < 512 || fs <= 0 || segments < 1) return 0;
++    const int half = n / 2, blk = 64, nb = half / blk;
++    for (int k = 0; k <= half; ++k) pow_[k] = 0;
++    for (int sg = 0; sg < segments; ++sg) {
++      const int o = sg * half;
++      for (int pass = 0; pass < 2; ++pass) {
++        const Ring16& a = pass ? z : x; const Ring16& b = y;
++        double ma = 0, mb = 0;
++        for (int i = 0; i < n; ++i) { ma += a.at(o + i); mb += b.at(o + i); }
++        ma /= n; mb /= n;
++        for (int i = 0; i < n; ++i) {
++          const float w = hann(i, n);
++          re_[i] = ((float)a.at(o + i) - (float)ma) * w;
++          im_[i] = pass ? 0 : ((float)b.at(o + i) - (float)mb) * w;
++        }
++        fft(n);
++        for (int k = 1; k < half; ++k)                      // |A|^2 + |B|^2 of the two real signals
++          pow_[k] += 0.5f * (re_[k] * re_[k] + im_[k] * im_[k] + re_[n - k] * re_[n - k] + im_[n - k] * im_[n - k]);
++      }
++    }
++    if (segments > 1) { const float inv = 1.0f / segments; for (int k = 0; k <= half; ++k) pow_[k] *= inv; }
++    float nf[kMaxFft / 2 / 64 + 1];
++    for (int b = 0; b < nb; ++b) {
++      for (int i = 0; i < blk; ++i) im_[i] = pow_[b * blk + i];
++      nf[b] = selectKth(im_, blk, blk / 2);
++      if (nf[b] <= 0) nf[b] = 1e-9f;
++    }
++    const float binHz = fs / n;
++    float top = fmax; if (top > 0.485f * fs) top = 0.485f * fs;
++    int k1 = (int)ceilf(fmin / binHz), k2 = (int)floorf(top / binHz), cnt = 0;
++    if (k1 < 3) k1 = 3;
++    if (k2 > half - 3) k2 = half - 3;
++    for (int k = k1; k <= k2; ++k) {
++      const float p = pow_[k];
++      if (!(p >= pow_[k - 1] && p > pow_[k + 1] && p >= pow_[k - 2] && p >= pow_[k + 2])) continue;
++      const float r = p / noiseAt(nf, nb, blk, k);
++      if (r < snrMin) continue;
++      Line l; l.f = interpPeak(k, half) * binHz; l.snr = r;
++      l.mg = sqrtf((pow_[k - 1] + p + pow_[k + 1]) / 1.5f) * 4.0f / n / lsbPerG * 1000.0f;
++      int pos = cnt < maxN ? cnt++ : maxN;
++      while (pos > 0 && out[pos - 1].mg < l.mg) { if (pos < maxN) out[pos] = out[pos - 1]; --pos; }
++      if (pos < maxN) out[pos] = l;
++    }
++    return cnt;
++  }
++
+   // ---- microphone -------------------------------------------------------------------
+   // s: view of len samples (len >= kMicFft), fs = sample rate (8 kHz in the firmware).
+   //
+@@ -145,7 +197,7 @@
+   // least 88 % of the power of those lines (same idea as an instrument tuner: a line at
+   // 300 Hz is only taken as "the note" when 600, 900 ... alone cannot explain the sound).
+   Estimate estimateMic(const Ring16& s, int len, float fs, float fmin, float fmax,
+-                       float ampMin = 6.0f) {
++                       float ampMin = 6.0f, float lineMin = 3.0f) {
+     Estimate e;
+     const int n = kMicFft, half = n / 2, hop = n / 2;
+     if (len < n || fs <= 0) return e;
+@@ -168,6 +220,7 @@
+     }
+     float rms = (float)sqrt(sumSq / (cnt ? cnt : 1));
+     e.level = 20.0f * log10f(rms / 32768.0f + 1e-9f);   // dBFS
++    harmMask = 0;
+ 
+     // local noise floor: 30th percentile in blocks of 32 bins, interpolated between blocks.
+     // amp_[k] = line amplitude relative to that noise (0 when not above it).
+@@ -193,7 +246,7 @@
+     const int kMaxPk = 32;
+     float pkF[kMaxPk], pkP[kMaxPk], pkA[kMaxPk]; int npk = 0;
+     for (int k = kLow; k <= kTop; ++k) {
+-      if (amp_[k] < 3.0f) continue;
++      if (amp_[k] < lineMin) continue;
+       if (!(pow_[k] >= pow_[k - 1] && pow_[k] > pow_[k + 1] && pow_[k] >= pow_[k - 2] && pow_[k] >= pow_[k + 2])) continue;
+       float noise = noiseAt(nf, nb, blk, k);
+       float p = pow_[k - 1] + pow_[k] + pow_[k + 1] - 3.0f * 1.4f * noise;
+@@ -216,6 +269,7 @@
+     e.snr = pkA[0];
+ 
+     // candidates: each of the strongest lines divided by 1..8
++    uint32_t bestM = 0, fbM = 0;
+     float bestF = 0, bestE = 0; int bestHarm = 0;         // highest f with E >= 0.88
+     float fbF = 0, fbE = 0; int fbHarm = 0;               // fall-back: largest E
+     int nTop = (npk < 8) ? npk : 8;
+@@ -223,7 +277,7 @@
+       for (int d = 1; d <= 8; ++d) {
+         float f = pkF[t] / d;
+         if (f < fmin || f > fmax) continue;
+-        float ex = 0; int harm = 0;
++        float ex = 0; int harm = 0; uint32_t mask = 0;
+         // two passes: fit f to the matching lines, then measure what it explains
+         for (int pass = 0; pass < 2; ++pass) {
+           double num = 0, den = 0; ex = 0; harm = 0; uint32_t seen = 0;
+@@ -236,16 +290,17 @@
+             num += (double)pkP[j] * pkF[j] * mth; den += (double)pkP[j] * mth * mth;
+             if (mth <= 31 && !(seen & (1u << mth))) { seen |= (1u << mth); ++harm; }
+           }
++          mask = seen;
+           if (den <= 0) break;
+           if (pass == 0) f = (float)(num / den);
+         }
+         if (f < fmin || f > fmax || harm == 0) continue;
+         float E = (float)(ex / total);
+-        if (E >= 0.88f && f > bestF * 1.01f) { bestF = f; bestE = E; bestHarm = harm; }
+-        if (E > fbE + 0.02f || (E > fbE - 0.02f && f > fbF * 1.01f)) { fbF = f; fbE = E; fbHarm = harm; }
++        if (E >= 0.88f && f > bestF * 1.01f) { bestF = f; bestE = E; bestHarm = harm; bestM = mask; }
++        if (E > fbE + 0.02f || (E > fbE - 0.02f && f > fbF * 1.01f)) { fbF = f; fbE = E; fbHarm = harm; fbM = mask; }
+       }
+     }
+-    if (bestF <= 0) { bestF = fbF; bestE = fbE; bestHarm = fbHarm; }
++    if (bestF <= 0) { bestF = fbF; bestE = fbE; bestHarm = fbHarm; bestM = fbM; }
+     if (bestF <= 0) return e;
+     // 3.13: the same sound read at 2x (for sound-only results): share of the power the lines of 2 x bestF explain,
+     // and whether the strongest line is one of them. Motors whose sound carries a weak half-frequency line made the
+@@ -269,7 +324,7 @@
+       }
+       if (ex > 0) { altF = f; altE = (float)(ex / total); }
+     }
+-    e.freq = bestF;
++    e.freq = bestF; harmMask = bestM; share = bestE;
+     e.info = bestHarm;
+     e.valid = (pkA[0] >= ampMin) && (bestE >= 0.60f) && (bestHarm >= 2 || pkA[0] >= 12.0f);
+     return e;
+@@ -309,6 +364,7 @@
+     return e;
+   }
+ 
++  uint32_t harmMask = 0; float share = 0;                 // harmonic numbers behind the last estimateMic() value (bit k) and their share of the sound (3.56)
+   static const int kDbgPk = 12;
+   float altF = 0, altE = 0; bool altTop = false;          // 2x reading of the last estimateMic() (3.13)
+   int   dbgN = 0;                                        // strongest sound lines of the last estimateMic()
+--- /dev/null
++++ b/PanoTrio/pano_far.h
+@@ -0,0 +1,212 @@
++// pano_far.h - 3.56: motor further away from the stick (same table or board, or its sound in MIC mode)
++//
++// The normal way needs VIB_MIN_MG (40 mg): safe next to a motor, but the sensor itself only has ~0.8 mg of noise.
++// Here every line in the vibration spectrum is followed over time. A line is taken as a motor only when
++//   - it is seen in 5 looks in a row (2.5 s) at the same frequency, in the newer and in the older half of the data
++//     (a knock stays in the 2.6 s window and looks like a line until it has moved out), and
++//   - it is not mains hum (60 Hz multiples), not a harmonic of a fan-like line below 200 Hz, and
++//   - it is not "too perfect" (a motor always wanders a little; pumps / electronics do not) - checked every 20 s.
++// Sound (MIC mode): 2.6 s averages with a lower line limit; needs 5 equal looks and harmonics that fit only one value.
++// Included into PanoTrio.ino after the screen helpers. StickS3 only for now.
++#pragma once
++
++static const bool  FAR_HW      = !PANO_P2 && !PANO_C3;
++static const float FAR_MIN_MG  = 1.0f;                   // weakest vibration line used
++static const float FAR_MIN_HZ  = 200.0f;                 // below: PC fans, pumps, desk hum
++static const int   FAR_LOOKS   = 5, FAR_LOOKS_MIC = 5;
++static bool     gFarOn = true;                           // setting 16
++static bool     farOnScreen = false;                     // the result on screen is a weak one
++static float    farHz = 0, farMg = 0;                    // value being followed (0 = none)
++static bool     farSnd = false;                          // sound agrees / is the source
++static uint32_t farSince = 0;                            // start of the weak result
++static uint32_t farBlockAt = 0;                          // last strong vibration: the 2.6 s windows still hold it
++static int      farMiss = 0;
++
++struct FarLine { float f, mg; uint32_t seen; uint8_t hits; bool bg; float lo, hi; uint32_t t0; };
++static const int FAR_N = 16;
++static FarLine farT[FAR_N]; static int farN = 0;
++static float   farMicF = 0; static int farMicHits = 0;
++
++static void farDrop() { farHz = 0; farMg = 0; farMiss = 0; farSnd = false; farMicF = 0; farMicHits = 0; for (int i = 0; i < farN; ++i) farT[i].hits = 0; }
++static void farReset() { farDrop(); farOnScreen = false; }
++static void farStrong(uint32_t now) { farBlockAt = now ? now : 1; farDrop(); farOnScreen = false; }
++static bool farLong(uint32_t now) { return farOnScreen && now - farSince > 900000u; }
++static bool farMains(float f) { const float k = roundf(f / 60.0f); return fabsf(f - 60.0f * k) < 0.35f; }
++
++static FarLine* farFind(float f, float tol) {
++  FarLine* b = nullptr; float bd = tol * f;
++  for (int i = 0; i < farN; ++i) { const float d = fabsf(farT[i].f - f); if (d <= bd) { bd = d; b = &farT[i]; } }
++  return b;
++}
++static void farPut(float f, float mg, uint32_t now) {
++  FarLine* l = farFind(f, 0.012f);
++  if (l && l->seen == now) return;                       // already seen in this look
++  if (!l) {
++    if (farN < FAR_N) l = &farT[farN++];
++    else { l = &farT[0]; for (int i = 1; i < farN; ++i) if (farT[i].seen < l->seen || (farT[i].seen == l->seen && farT[i].mg < l->mg)) l = &farT[i]; if (l->seen == now && l->mg >= mg) return; }
++    *l = { f, mg, now, 1, false, f, f, now };
++    return;
++  }
++  if (l->bg && mg > 3.0f * l->mg && mg > l->mg + 2.0f) { l->bg = false; l->hits = 0; }   // much stronger than the background line was
++  const bool steady = fabsf(l->f - f) <= 0.006f * f;     // still speeding up = start again
++  if (!steady) { l->hits = 0; l->lo = l->hi = f; l->t0 = now; }
++  if (l->hits < 250) ++l->hits;
++  l->f = f; l->seen = now;
++  l->mg = l->bg ? l->mg + 0.1f * (mg - l->mg) : mg;
++  if (f < l->lo) l->lo = f;
++  if (f > l->hi) l->hi = f;
++  if (now - l->t0 >= 20000u) {
++    if (l->hits >= 25 && l->hi - l->lo < 0.0005f * f) { if (!l->bg && Serial) Serial.printf("FAR ignore %.2f Hz (too steady)\n", f); l->bg = true; }
++    l->lo = l->hi = f; l->t0 = now;
++  }
++}
++static bool farOkLine(const FarLine& l, uint32_t now) {
++  if (l.seen != now || l.hits < FAR_LOOKS || l.bg || l.mg < FAR_MIN_MG || l.f < FAR_MIN_HZ || l.f < rangeMin() || l.f > rangeMax() || farMains(l.f)) return false;
++  for (int i = 0; i < farN; ++i) {                       // harmonic of a fan-like line below 200 Hz
++    const FarLine& g = farT[i];
++    if (g.f >= FAR_MIN_HZ || now - g.seen > 2500u || (!g.bg && g.mg < 0.7f * l.mg)) continue;
++    const float k = roundf(l.f / g.f);
++    if (k >= 2 && fabsf(l.f - k * g.f) <= 0.01f * l.f) return false;
++  }
++  return true;
++}
++// one look at the vibration: table of lines
++static void farScan(uint32_t now) {
++  static pano::Dsp::Line a[12];
++  pano::Ring16 x, y, z;
++  if (!accView(4096, x, y, z)) return;
++  const float fs = accFs.load();
++  int n = dsp.vibLines(x, y, z, 4096, 1, fs, 60, 800, IMU_LSB_PER_G, 10.0f, a, 12);
++  for (int i = 0; i < n; ++i) farPut(a[i].f, a[i].mg, now);
++  if (!gSlow) {                                          // shorter pieces for a motor whose speed moves
++    n = dsp.vibLines(x, y, z, 2048, 3, fs, 60, 800, IMU_LSB_PER_G, 6.0f, a, 12);
++    for (int i = 0; i < n; ++i) farPut(a[i].f, a[i].mg, now);
++  }
++  for (int i = 0; i < farN; ) {                          // forget what is gone
++    FarLine& l = farT[i];
++    if (l.seen != now && !l.bg && now - l.seen > 1200u) l.hits = 0;
++    if (now - l.seen > (l.bg ? 30000u : 5000u)) { farT[i] = farT[--farN]; continue; }
++    ++i;
++  }
++}
++// the line must be there in both halves of the last 2.6 s, about equally strong
++static bool farBothHalves(float f) {
++  static pano::Dsp::Line a[12];
++  float mg[2] = { 0, 0 };
++  for (int h = 0; h < 2; ++h) {
++    pano::Ring16 x, y, z;
++    if (!accView(4096 - h * 2048, x, y, z)) return false;   // h = 0: older half, 1: newer half
++    const int n = dsp.vibLines(x, y, z, 2048, 1, accFs.load(), f * 0.985f, f * 1.015f, IMU_LSB_PER_G, 3.0f, a, 12);
++    if (n > 0) mg[h] = a[0].mg;
++  }
++  return mg[0] > 0 && mg[1] > 0 && mg[0] < 3.0f * mg[1] && mg[1] < 3.0f * mg[0];
++}
++static FarLine* farPick(uint32_t now) {
++  FarLine* b = nullptr;
++  for (int i = 0; i < farN; ++i) if (farOkLine(farT[i], now) && (!b || farT[i].mg > b->mg)) b = &farT[i];
++  if (!b) return nullptr;
++  const float fs = accFs.load(), f = b->f;               // the strongest line may be the 2nd / 3rd harmonic (or folded back at fs/2)
++  const float c[5] = { f / 2, f / 3, (fs - f) / 2, (fs - f) / 3, (fs + f) / 3 };
++  for (int i = 0; i < 5; ++i) {
++    if (i >= 2 && c[i] * (i == 2 ? 2 : 3) < fs / 2) continue;
++    FarLine* l = farFind(c[i], 0.004f);
++    if (l && l != b && farOkLine(*l, now) && l->mg >= 0.17f * b->mg) return l;
++  }
++  return b;
++}
++// look at most twice a second (once while the CPU is slowed down). true = a look was made and the value (farHz) is good
++static bool farDue(uint32_t now, uint32_t& last) {
++  if (!FAR_HW || !gFarOn) return false;
++  if (farBlockAt && now - farBlockAt < 3200u) return false;
++  if (now - last < (gSlow ? 1000u : 480u)) return false;
++  last = now;
++  return true;
++}
++static bool farLost() { if (farHz > 0 && ++farMiss >= 4) { farDrop(); } return false; }
++static bool farVibStep(uint32_t now) {
++  static uint32_t last = 0;
++  if (!farDue(now, last)) return farHz > 0 && !farMiss;
++  farScan(now);
++  if (farHz > 0) {                                       // follow
++    FarLine* l = farFind(farHz, 0.03f);
++    if (!l || l->seen != now || l->bg || l->mg < 0.7f * FAR_MIN_MG) return farLost();
++    farHz = l->f; farMg = l->mg; farMiss = 0;
++    return true;
++  }
++  FarLine* p = farPick(now);
++  if (!p) return false;
++  if (!farBothHalves(p->f)) { p->hits = FAR_LOOKS - 1; return false; }
++  farHz = p->f; farMg = p->mg; farMiss = 0; farSnd = false; farSince = now;
++  return true;
++}
++// one value of the sound alone (last 2.6 s), 0 = nothing that fits only one motor speed
++static float farMic(float& level) {
++  const uint32_t head = micHead.load(std::memory_order_acquire);
++  if (!micOk || head < 20480u || micWaitMs(20480)) return 0;
++  pano::Ring16 s = { micRing, MIC_CAP - 1, head - 20480u, 1, 0 };
++  const float lo = rangeMin() > FAR_MIN_HZ ? rangeMin() : FAR_MIN_HZ;
++  if (rangeMax() - lo < 20) return 0;
++  pano::Estimate m = dsp.estimateMic(s, 20480, MIC_FS, lo, rangeMax(), 3.2f, 2.2f);
++  level = m.level;
++  if (!m.valid || m.info < 2 || dsp.share < 0.80f) return 0;
++  int g = 0;                                             // harmonics 2 + 4 alone would also fit twice the speed: common divisor must be 1
++  for (int k = 1; k < 32; ++k) if (dsp.harmMask & (1u << k)) { int a = k, b = g; while (b) { const int t = a % b; a = b; b = t; } g = a; }
++  if (g != 1 || farMains(m.freq)) return 0;
++  if (dsp.altTop && dsp.altE >= 0.6f && dsp.altF >= lo && dsp.altF <= rangeMax()) return dsp.altF;   // half-frequency side line (as 3.13)
++  return m.freq;
++}
++static float farMicDb = 0;
++static bool farMicStep(uint32_t now) {
++  static uint32_t last = 0;
++  if (!farDue(now, last)) return farHz > 0 && !farMiss;
++  const float f = farMic(farMicDb);
++  if (farHz > 0) {
++    if (f <= 0 || fabsf(f - farHz) > 0.03f * farHz) return farLost();
++    farHz = f; farMiss = 0;
++    return true;
++  }
++  if (f <= 0) { farMicHits = 0; return false; }
++  farMicHits = (farMicHits && fabsf(f - farMicF) <= 0.008f * f) ? farMicHits + 1 : 1;
++  farMicF = f;
++  if (farMicHits < FAR_LOOKS_MIC) return false;
++  farHz = f; farMg = 0; farMiss = 0; farSnd = true; farSince = now;
++  return true;
++}
++static bool farStep(uint32_t now) {
++  if (gMode == MODE_MIC) return farMicStep(now);
++  const bool ok = farVibStep(now);
++  if (gMode == MODE_BOTH) {
++    if (!ok) { for (int i = 0; i < farN; ++i) if (farT[i].hits >= 2 && farOnScreen == false && !farT[i].bg && farT[i].f >= FAR_MIN_HZ && farT[i].f >= rangeMin() && farT[i].f <= rangeMax() && !farMains(farT[i].f)) { gVibSeenMs = now ? now : 1; break; } }
++    static uint32_t lastM = 0;                           // does the sound have lines at the same speed?
++    if (ok && now - lastM >= 1000u) {
++      lastM = now; farSnd = false;
++      const uint32_t head = micHead.load(std::memory_order_acquire);
++      if (micOk && head >= 20480u && !micWaitMs(20480)) {
++        pano::Ring16 s = { micRing, MIC_CAP - 1, head - 20480u, 1, 0 };
++        dsp.estimateMic(s, 20480, MIC_FS, rangeMin(), rangeMax(), 3.2f, 2.2f);
++        const pano::Estimate g = dsp.guidedMic(farHz, gMicAmp);
++        farSnd = g.valid && g.level >= 2 && fabsf(g.freq - farHz) <= 0.006f * farHz + 0.5f;
++      }
++    }
++  }
++  return ok;
++}
++static void farShow(bool mic) {
++  farOnScreen = true;
++  char st[32];
++  if (mic) {
++    clearVib(); snprintf(sM, sizeof(sM), "M %.1f", farHz); snprintf(sMl, sizeof(sMl), "%.0f dB", farMicDb);
++    snprintf(st, sizeof(st), "FAR SOUND");
++  } else {
++    snprintf(sV, sizeof(sV), "V %.1f", farHz); snprintf(sVl, sizeof(sVl), "%.1f mg", farMg);
++    if (gMode == MODE_BOTH) { if (farSnd) snprintf(sM, sizeof(sM), "M %.1f", farHz); else strcpy(sM, "M ---.-"); strcpy(sMl, ""); }
++    snprintf(st, sizeof(st), farSnd ? "FAR V+M  %.1f mg" : "FAR VIB  %.1f mg", farMg);
++  }
++  setBig(true, farHz, TFT_YELLOW);
++  setStatus(st, TFT_YELLOW);
++}
++static void farLog() {
++  pano::Estimate v, m;
++  (gMode == MODE_MIC ? m : v).valid = true; (gMode == MODE_MIC ? m : v).freq = farHz; (gMode == MODE_MIC ? m : v).level = gMode == MODE_MIC ? farMicDb : farMg;
++  logLine("FAR", v, m, farHz);
++}
