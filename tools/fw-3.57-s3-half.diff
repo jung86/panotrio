@@ -1,0 +1,172 @@
+--- a/PanoTrio.ino
++++ b/PanoTrio.ino
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.47";
++static const char* const APP_VER  = "3.57";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -955,15 +955,52 @@
+ // (RESULT, the same-motor resume from HOLD, a short drop-out), stops at the last moment the motor was seen when it
+ // goes to HOLD (shown grey), and starts again from 0 when the motor comes back after more than 3 s of rest.
+ // Not shown while waiting (WAIT, clock). VIB-only mode: running = a valid vibration reading.
++// 3.54: the value measured just before a mode change while the motor keeps running. The new mode starts from scratch,
++// and motors whose sound / vibration carries lines at half the rotation frequency were then sometimes read as half.
++// The motor did not stop, so a new reading of 1/2 or 1/3 of that value is checked against it (keepUp). Forgotten
++// when the motor stops, on a range / window change, on 'X' (measure again) and when two results do not fit it.
++static float    gKeepHz = 0;                             // 0 = none
++static bool     gKeepSnd = false;                        // that value was already checked with the sound (not VIB mode)
++static uint8_t  gKeepMiss = 0;
++static uint32_t gKeepSeen = 0;                           // last time the motor was seen running
++static void  keepClear() { gKeepHz = 0; gKeepMiss = 0; }
++static float keepRef() {
++  if (gKeepHz > 0 && (millis() - gKeepSeen > 5000u || gKeepHz < rangeMin() || gKeepHz > rangeMax())) keepClear();
++  return gKeepHz;
++}
++static int keepRatio(float f) {                          // 2 / 3: f is that part of the kept value, else 0
++  const float ref = keepRef();
++  if (ref <= 0 || f <= 0) return 0;
++  for (int k = 2; k <= 3; ++k) if (fabsf(k * f - ref) <= 0.05f * ref) return k;
++  return 0;
++}
++// vibration reading at 1/2 or 1/3 of the kept value: the line at the kept value if it is there and the stronger one
++// (a motor that really slowed down has its strongest line at the new speed), else v unchanged
++static pano::Estimate keepUp(const pano::Estimate& v) {
++  const int k = v.valid ? keepRatio(v.freq) : 0;
++  if (!k) return v;
++  const pano::Estimate lo = vibAround(v.freq), hi = vibAround(k * v.freq);
++  if (!hi.valid || hi.level < VIB_MIN_MG || (lo.valid && hi.level < lo.level)) return v;
++  if (Serial) Serial.printf("KEEP fix %.1f -> %.1f\n", v.freq, hi.freq);
++  return hi;
++}
++static void keepResult(float hz) {                       // a result of the new mode: follow it, or drop the kept value
++  const float ref = keepRef();
++  if (ref <= 0 || hz <= 0) return;
++  if (fabsf(hz - ref) <= 0.07f * ref) { gKeepHz = hz; gKeepMiss = 0; }
++  else if (++gKeepMiss >= 2) keepClear();
++}
++
+ static uint32_t gRunT0 = 0, gRunSeen = 0, gRunStop = 0;  // start, last seen running, stop time (0 = running)
+ static bool     gRunHave = false;
+ static void runOn(uint32_t now) {                       // the motor runs now
+   if (!gRunHave || (gRunStop && now - gRunStop > 3000u)) {
+     gRunT0 = now; if (Serial) Serial.printf("RUN start\n");
+   } else if (gRunStop && Serial) Serial.printf("RUN resume\n");
+-  gRunHave = true; gRunStop = 0; gRunSeen = now;
++  gRunHave = true; gRunStop = 0; gRunSeen = now; gKeepSeen = now;
+ }
+ static void runOff() {                                  // the motor stopped (at the last time it was seen)
++  keepClear();
+   if (!gRunHave || gRunStop) return;
+   gRunStop = gRunSeen ? gRunSeen : 1;
+   if (Serial) Serial.printf("RUN stop %lu s\n", (unsigned long)((gRunStop - gRunT0) / 1000u));
+@@ -983,10 +1020,12 @@
+   if (low) seg = (accCap >= 16384) ? 3 : 2;
+   pano::Estimate v = vibEstimate(n, seg);
+   if (!v.valid && seg > 1) v = vibEstimate(n, 1);      // not enough samples yet / changing speed
++  v = keepUp(v);
+   setVib(v);
+   if (v.valid) runOn(now); else if (now - gRunSeen > 1500u) runOff();   // 3.31: run time
+   if (steadyReading(v)) {
+     setBig(true, v.freq, TFT_WHITE);
++    keepResult(v.freq);
+     setStatus(accFsValid.load() ? "VIB OK" : "VIB OK (calibrating)", TFT_GREEN);
+     gLastValidMs = now;
+   } else if (v.valid) {
+@@ -1101,7 +1140,13 @@
+       if (freeAltTop && freeAltE >= 0.6f && freeAltF >= rangeMin() && freeAltF <= rangeMax()) {
+         if (Serial) Serial.printf("MIC 2x %.1f -> %.1f (%.0f%%)\n", free.freq, freeAltF, freeAltE * 100.0f);
+         free.freq = freeAltF;
++      } else if (freeAltTop && freeAltF >= rangeMin() && freeAltF <= rangeMax()
++                 && ((freeAltE >= 0.25f && keepRatio(free.freq) == 2)                       // 3.54: half of the value before the mode change
++                     || (freeAltE >= 0.4f && bsVibHz > 0 && fabsf(freeAltF - bsVibHz) <= 0.04f * bsVibHz))) {   // or of the result on screen (share wobbles around 60 %)
++        if (Serial) Serial.printf("KEEP mic %.1f -> %.1f (%.0f%%)\n", free.freq, freeAltF, freeAltE * 100.0f);
++        free.freq = freeAltF;
+       }
++      keepResult(free.freq);
+       bsVibHz = free.freq; bsVibRaw = free.freq;
+       snprintf(sM, sizeof(sM), "M %.1f", free.freq);
+       snprintf(sMl, sizeof(sMl), "%.0f dB x%d%s", free.level, free.info, gMicClip ? " CLIP" : "");
+@@ -1113,6 +1158,9 @@
+     logLine("NOVIB", v, free, 0); return false;
+   }
+   const float raw = v.freq;
++  v = keepUp(v);                                         // 3.54: not half of the value before a mode change
++  const float keep = keepRef();
++  const bool keepOk = keep > 0 && fabsf(v.freq - keep) <= 0.05f * keep;   // both agree: only strong evidence may halve it
+   if (bsVibHz > 0) {                                     // keep following the same motor line
+     const float h = harmonicOf(v.freq, bsVibHz);
+     // the fix stays inside the range / window
+@@ -1126,12 +1174,13 @@
+   const float fmin = rangeMin(), fmax = rangeMax();
+   const float fminH = winOn() ? fmin : 0.75f * fmin;     // with a window, v/k must stay inside it
+   pano::Estimate mh, mf; int hk = 0;
+-  for (int k = 2; k <= 3; ++k) {
++  const float over = keepOk ? 2.0f : 1.2f;
++  for (int k = 2; k <= 3 && !(keepOk && gKeepSnd); ++k) {
+     if (v.freq / k < fminH) break;
+     pano::Estimate t = dsp.guidedMic(v.freq / k, gMicAmp);
+-    if (t.valid && (t.info % k) != 0 && t.snr > 1.2f * (m.valid ? m.snr : 0.0f) && (!hk || t.snr > mh.snr)) { mh = t; hk = k; }
++    if (t.valid && (t.info % k) != 0 && t.snr > over * (m.valid ? m.snr : 0.0f) && (!hk || t.snr > mh.snr)) { mh = t; hk = k; }
+   }
+-  if (!hk && free.valid && free.info >= 2) {             // the sound on its own says v is k x the motor value
++  if (!hk && !keepOk && free.valid && free.info >= 2) {             // the sound on its own says v is k x the motor value
+     for (int k = 2; k <= 3; ++k)
+       if (fabsf(v.freq / free.freq - k) <= 0.02f * k && free.freq >= fminH) {
+         pano::Estimate t = dsp.guidedMic(free.freq, gMicAmp);
+@@ -1147,7 +1196,7 @@
+   if (halfSnd) {
+     pano::Estimate vh = vibAround(v.freq / hk);
+     const float hf = vh.valid ? vh.freq : mh.freq;
+-    if ((vh.valid || mh.snr >= 2.0f * (m.valid ? m.snr : 0.0f)) && (!winOn() || (hf >= fmin && hf <= fmax))) {
++    if ((vh.valid || (!keepOk && mh.snr >= 2.0f * (m.valid ? m.snr : 0.0f))) && (!winOn() || (hf >= fmin && hf <= fmax))) {
+       Serial.printf("HALF fix %.1f -> %.1f\n", v.freq, vh.valid ? vh.freq : mh.freq);
+       v.freq = vh.valid ? vh.freq : mh.freq; m = mh;
+     }
+@@ -1160,6 +1209,7 @@
+   }
+   setVib(v);
+   bsVibHz = v.freq; bsVibRaw = raw;
++  keepResult(v.freq);
+   char st[32];
+   if (gMode == MODE_MIC) {                                // sound mode: the big number is the sound value
+     if (m.valid) {
+@@ -1260,6 +1310,9 @@
+ static bool bgNear(float f) { return gBgHz > 0 && fabsf(f - gBgHz) <= 0.03f * gBgHz; }
+ static void bgTrack(const pano::Estimate& r, uint32_t now) {
+   static float lastLo = -1, lastHi = -1;
++  static uint32_t lastAt = 0;                            // 3.54: a line seen before the last measurement is not "steady since then":
++  if (!gBgOn && now - lastAt > 2500u) bgForget("gap");   // a motor coming back at that speed was taken as background at once
++  lastAt = now;
+   if (rangeMin() != lastLo || rangeMax() != lastHi) { lastLo = rangeMin(); lastHi = rangeMax(); bgForget("range"); }
+   const bool line = r.freq > 0 && r.snr >= 10.0f && r.level >= 0.25f * VIB_MIN_MG;
+   if (line && bgNear(r.freq)) {
+@@ -1363,6 +1416,7 @@
+       // still running at the same speed? (a stop or a speed change ends this result)
+       pano::Estimate q = quickVib();
+       bool steady = q.valid && (harmonicOf(q.freq, bsVibHz, 0.07f) > 0 || harmonicOf(q.freq, bsVibRaw, 0.07f) > 0);
++      if (!steady && q.valid) { const pano::Estimate u = keepUp(q); steady = u.freq != q.freq && fabsf(u.freq - bsVibHz) <= 0.07f * bsVibHz; }   // 3.54
+       if (!steady && gMode == MODE_MIC) {                // 3.12: sound mode: the same sound keeps the result
+         const pano::Estimate sq = micQuick();
+         steady = micHit(sq) && (harmonicOf(sq.freq, bsVibHz, 0.07f) > 0 || harmonicOf(bsVibHz, sq.freq, 0.07f) > 0);
+@@ -1437,8 +1491,16 @@
+ }
+ 
+ static void applyMode(PanoMode m) {
++  // 3.54: motor running and a value on screen: the new mode keeps it as a reference ('X' = same mode = really from scratch)
++  float keep = 0; bool snd = false; const uint32_t seen = gKeepSeen;
++  if (m != gMode) {
++    const bool live = gRunHave && !gRunStop && gShownHz > 0 && (gMode == MODE_VIB ? millis() - gLastValidMs < 4000u : bs == BS_RESULT);
++    if (live) { keep = gShownHz; snd = gMode != MODE_VIB || (gKeepSnd && keepRef() > 0); }
++    else { keep = keepRef(); snd = gKeepSnd; }           // changed again before the new mode had a value
++  }
+   gMode = m;
+-  resetBoth(); gLastValidMs = 0; gPrevHz = 0; gRedrawAll = true;
++  resetBoth(); gKeepHz = keep; gKeepSnd = snd; gKeepSeen = seen;
++  gLastValidMs = 0; gPrevHz = 0; gRedrawAll = true;
+   setBig(false, 0, TFT_WHITE); clearVib(); clearMic(); setStatus("", TFT_DARKGREY);
+   saveSettings();
+ }
