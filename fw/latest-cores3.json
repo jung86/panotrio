@@ -1,9 +1,9 @@
 {
- "ver": "3.53",
- "size": 2139296,
- "sha256": "f749c05bfe0ffd4045c25cf6fe5467d4bff6ce5195968b98077d2a0fb3c6c03d",
- "sig": "KKl1bDLVq0RSM5-gVUNRiGHDKIw91ZOm-CXyuPHlJOQRK3A5WyU2JUeeQzw8WwPJwYBClSonEZSJwQlGtBZEHQ",
+ "ver": "3.55",
+ "size": 2143072,
+ "sha256": "eccc0b966c9d67f256974e32a49a31b1f57795558a189ce49aa1088f4042f6fa",
+ "sig": "bSPSispjWtIFoNra-fzNuqhGN7oInljB78xJYcdjbgskSD34Ch3Is2_4MVViuPHPMjrWIcbqlyS8OvZ9zIvldw",
  "min": "3.13",
- "bin": "fw/PanoCheck-C3-3.53.app.bin",
- "note": "CoreS3가 멈추면 출력을 끄고 저절로 다시 켜기 · 설정에서 블루투스 잠금 풀기"
+ "bin": "fw/PanoCheck-C3-3.55.app.bin",
+ "note": "폰에서 바꾼 길들이기 설정을 바로 저장 · 화면 터치가 잘 안 먹고 늦던 것 고침 · 도는 중에 측정 모드를 바꿔도 파노가 절반으로 안 떨어져요"
 }
