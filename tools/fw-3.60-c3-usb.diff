@@ -1,0 +1,218 @@
+--- a/new/PanoTrio/PanoTrio.ino
++++ b/new/PanoTrio/PanoTrio.ino
+@@ -51,7 +51,7 @@
+ #define LP(n) do { gLoopAt = (n); } while (0)
+ static char gHang[16] = "";
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.59";
++static const char* const APP_VER  = "3.60";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+--- a/new/PanoTrio/pano_remote.h
++++ b/new/PanoTrio/pano_remote.h
+@@ -109,6 +109,16 @@
+ // after that (or a second stall with no answer since the last reopen) the root port is powered off and on: the host
+ // forgets the device and enumerates it again with a bus reset, like pulling the cable.
+ static uint8_t retryAddr = 0, retryN = 0; static uint32_t retryAt = 0, cycAt = 0;
++// 3.60 (오류 #143, #146): one port reset was the last try. When the supply dropped off the bus by itself (motor noise) and did not
++// come up again, or did not answer the reset, it stayed "disconnected" until the CoreS3 was switched off and on. rescue() goes on
++// resetting the port (after 4 s, then every 8 s, later every 30 s). A device is only given back when none of its transfers runs any
++// more: before, a stuck one kept the port busy for good (or stopped the CoreS3 in the USB library).
++static bool claimed = false, devGone = false, portOff = false;   // interface claimed; the open device left the bus; port still has to be powered on
++static bool seen = false, foreign = false;               // a supply was open since the start; the thing on the port is not a serial device
++static uint32_t nextReset = 0, devAt = 0; static uint8_t resets = 0;   // next port reset; a device is on the port since; resets since the last answer
++static std::atomic<uint16_t> nStall{ 0 }, nReset{ 0 }; static std::atomic<uint8_t> lostWhy{ 0 };   // for INFO: 1 silent, 2 USB error, 3 left the bus, 4 write stuck
++RTC_NOINIT_ATTR static uint32_t usbBoot;                 // = USB_BOOT: restarted because of a dead USB port, not a second time before the supply answered
++static const uint32_t USB_BOOT = 0x55534221;
+ // 3.30: "output off" must reach the supply. A run that ends while the link is stuck or unplugged sends OFF into
+ // nothing; offPending keeps asking (after every reopen / replug) until a full status read says the output is off.
+ static std::atomic<bool> offPending{ false }; static volatile uint32_t offReqAt = 0, allAt = 0;
+@@ -246,6 +256,7 @@
+   else if (m->event == USB_HOST_CLIENT_EVENT_DEV_GONE) gone = true;
+ }
+ static bool ctl(uint8_t bmReq, uint8_t req, uint16_t val, uint16_t idx, const uint8_t* data, uint16_t n) {
++  if (ctlBusy) return false;                              // 3.60: the last one never came back (its buffer is still in use)
+   usb_setup_packet_t* s = (usb_setup_packet_t*)xCtl->data_buffer;
+   s->bmRequestType = bmReq; s->bRequest = req; s->wValue = val; s->wIndex = idx; s->wLength = n;
+   if (n) memcpy(xCtl->data_buffer + 8, data, n);
+@@ -256,21 +267,30 @@
+   while (ctlBusy && millis() - t0 < 1500) usb_host_client_handle_events(client, pdMS_TO_TICKS(10));
+   return !ctlBusy;
+ }
+-static void closeDev() {
+-  const bool was = isOpen; isOpen = false; stage = 0;
+-  if (dev) {
++// 3.60: give the device back. false: a transfer is still running (then only a port reset ends it)
++static bool devClose() {
++  if (!dev) return true;
++  if (claimed) {
+     if (epIn) usb_host_endpoint_halt(dev, epIn), usb_host_endpoint_flush(dev, epIn);
+     if (epOut) usb_host_endpoint_halt(dev, epOut), usb_host_endpoint_flush(dev, epOut);   // 3.27: a stuck write is cancelled too
+     for (int k = 0; k < 20; ++k) usb_host_client_handle_events(client, pdMS_TO_TICKS(5));
+-    usb_host_interface_release(client, dev, ifData);
+-    usb_host_device_close(client, dev); dev = nullptr;
++    if (usb_host_interface_release(client, dev, ifData) != ESP_OK) return false;
++    claimed = false;
+   }
++  for (int k = 0; k < 20 && ctlBusy; ++k) usb_host_client_handle_events(client, pdMS_TO_TICKS(5));
++  if (ctlBusy || usb_host_device_close(client, dev) != ESP_OK) return false;
++  dev = nullptr; devGone = false; return true;
++}
++static void closeDev() {
++  const bool was = isOpen; isOpen = false; stage = 0;
++  const bool ok = devClose();
+   outBusy = false;
+   portENTER_CRITICAL(&mux); st.t = 0; portEXIT_CRITICAL(&mux);
+-  if (was && Serial) Serial.printf("DPS closed\n");
++  if (was && Serial) Serial.printf("DPS closed%s\n", ok ? "" : " (transfer still running)");
+ }
+ static bool openDev(uint8_t addr) {
+   stage = 1;
++  if (dev && !devClose()) return false;
+   if (usb_host_device_open(client, addr, &dev) != ESP_OK) { dev = nullptr; return false; }
+   const usb_device_desc_t* dd = nullptr; usb_host_get_device_descriptor(dev, &dd);
+   vid = dd ? dd->idVendor : 0; pid = dd ? dd->idProduct : 0;
+@@ -291,6 +311,7 @@
+   if (dataIf < 0 || !epIn || !epOut) { stage = 2; if (Serial) Serial.printf("DPS? %04x:%04x not serial\n", vid, pid); usb_host_device_close(client, dev); dev = nullptr; return false; }
+   ifData = (uint8_t)dataIf;
+   if (usb_host_interface_claim(client, dev, ifData, 0) != ESP_OK) { stage = 3; usb_host_device_close(client, dev); dev = nullptr; return false; }
++  claimed = true; devGone = false;
+   const uint8_t lc[7] = { 0x00, 0xC2, 0x01, 0x00, 0, 0, 8 };   // 115200 8N1
+   const uint16_t idx = ifCtl != 0xFF ? ifCtl : ifData;
+   ctl(0x21, 0x20, 0, idx, lc, 7);
+@@ -300,6 +321,7 @@
+   xOut->device_handle = dev; xOut->bEndpointAddress = epOut; xOut->callback = cbOut; xOut->timeout_ms = 1000;
+   inBad = outBad = false;
+   rxN = 0; curAddr = addr; lastData = millis(); isOpen = true; openedAt = millis(); stage = 4;
++  seen = true; nextReset = 0; devAt = 0;
+   usb_host_transfer_submit(xIn);
+   if (Serial) Serial.printf("DPS open %04x:%04x if%u in%02x out%02x\n", vid, pid, ifData, epIn, epOut);
+   return true;
+@@ -313,18 +335,40 @@
+ static void errStep() {
+   static uint32_t at = 0; if (!inBad && !outBad) return;
+   if (millis() - at < 100) return; at = millis();        // an unplugged supply also gives errors just before it is reported gone
++  lostWhy = 2;
+   if (Serial) Serial.printf("DPS USB error%s%s: cleared\n", inBad ? " in" : "", outBad ? " out" : "");
+   if (outBad) { outBad = false; epFix(epOut); }
+   if (inBad) { inBad = false; epFix(epIn); if (dev && isOpen) { rxN = 0; xIn->num_bytes = mpsIn; if (usb_host_transfer_submit(xIn) != ESP_OK) inBad = true; } }
+ }
+-static void portReset() {                                 // 3.37: soft unplug / replug of the USB-C port
+-  if (Serial) Serial.printf("DPS port reset\n");
+-  reopening = true; retryAddr = 0; closeDev();
+-  usb_host_lib_set_root_port_power(false);
+-  for (int k = 0; k < 40; ++k) usb_host_client_handle_events(client, pdMS_TO_TICKS(10));
+-  gone = false; newAddr = -1;                             // the old device's events are stale now
+-  usb_host_lib_set_root_port_power(true);
+-  cycAt = millis() | 1;
++static void portReset(bool stalled) {                     // 3.37: soft unplug / replug of the USB-C port. stalled = the supply is there, only silent
++  if (Serial) Serial.printf("DPS port reset %u\n", (unsigned)resets + 1);
++  if (stalled) reopening = true;
++  retryAddr = 0; closeDev(); ++nReset; if (resets < 255) ++resets;
++  // 3.60: not while a device that left the bus is still open (the USB library cleans the port up first)
++  if (!(dev && devGone)) { portOff = true; usb_host_lib_set_root_port_power(false); }
++  for (int k = 0; k < 40; ++k) usb_host_client_handle_events(client, pdMS_TO_TICKS(10));   // power off also ends stuck transfers
++  if (gone.exchange(false) && dev) devGone = true;
++  for (int k = 0; k < 5 && !devClose(); ++k) {}
++  newAddr = -1;                                           // the old device's events are stale now
++  if (!dev) for (int k = 0; k < 10 && portOff; ++k) { vTaskDelay(pdMS_TO_TICKS(20)); if (usb_host_lib_set_root_port_power(true) == ESP_OK) portOff = false; }   // else rescue() tries again
++  const uint32_t n = millis(); if (stalled) cycAt = n | 1; devAt = 0; nextReset = (n + (resets <= 3 ? 8000 : 30000)) | 1;
++}
++static void rescue() {                                    // 3.60: USB task, no device open: never give up
++  static uint32_t at = 0; const uint32_t now = millis(); if (now - at < 200) return; at = now;
++  if (dev && !devClose()) { if (nextReset && (int32_t)(now - nextReset) >= 0) portReset(false); else if (!nextReset) nextReset = (now + 1000) | 1; return; }
++  if (portOff) { if (usb_host_lib_set_root_port_power(true) == ESP_OK) portOff = false; return; }
++  usb_host_lib_info_t li = {}; const int n = usb_host_lib_info(&li) == ESP_OK ? li.num_devices : 0;
++  if (!n) { devAt = 0; foreign = false; } else if (!devAt) devAt = now | 1;
++  if (foreign || (!seen && !n)) { nextReset = 0; return; }
++  if (!nextReset) nextReset = (now + 4000) | 1;
++  if ((int32_t)(now - nextReset) < 0 || (n && now - devAt < 3000)) return;   // just plugged in: let it come up
++  // something is on the port, but four resets did not bring it up: the USB controller itself is stuck. Only a restart helps, and until
++  // then the supply cannot be switched off. Once; after it the supply's output is switched off first (fresh).
++  if (seen && n && resets >= 4 && usbBoot != USB_BOOT && !ota::busy()) {
++    if (Serial) Serial.printf("DPS USB port dead: restart\n");
++    usbBoot = USB_BOOT; vTaskDelay(pdMS_TO_TICKS(50)); ESP.restart();
++  }
++  portReset(false);
+ }
+ static void hello() {                                     // like the app's dpsConnect
+   uint8_t one = 1, five = 5;
+@@ -343,29 +387,31 @@
+   for (;;) {
+     usb_host_client_handle_events(client, pdMS_TO_TICKS(10));
+     leaseStep();                                          // 3.58
+-    if (gone.exchange(false)) { closeDev(); if (retryAddr) { retryAddr = 0; cycAt = millis() | 1; } }   // 3.37: it left by itself: wait for it to come back
++    if (gone.exchange(false)) { devGone = dev != nullptr; lostWhy = 3; ++nStall; closeDev(); if (retryAddr) { retryAddr = 0; cycAt = millis() | 1; } }   // 3.37: it left by itself: wait for it to come back
+     const int a = newAddr.exchange(-1);
+-    if (a >= 0 && !isOpen) { if (openDev((uint8_t)a)) { fresh = !reopening; lastHello = 0; retryAddr = 0; cycAt = 0; reopening = false; if (Serial) Serial.printf("DPS back\n"); } }
++    if (a >= 0 && !isOpen) { if (openDev((uint8_t)a)) { fresh = !reopening; lastHello = 0; retryAddr = 0; cycAt = 0; reopening = false; if (Serial) Serial.printf("DPS back\n"); } else if (stage == 2) foreign = true; }
+     if (!isOpen) {
+       const uint32_t n2 = millis();
+       if (retryAddr && (int32_t)(n2 - retryAt) >= 0) {   // 3.37: the reopen failed: try the same device again, then reset the port
+         if (openDev(retryAddr)) { retryAddr = 0; reopening = false; lastHello = 0; if (Serial) Serial.printf("DPS reopen ok (retry %u)\n", (unsigned)retryN); }
+-        else if (++retryN >= 3) portReset();
++        else if (dev || ++retryN >= 3) portReset(true);
+         else retryAt = n2 + 1000;
+-      }
++      } else if (!retryAddr) rescue();
+       if (cycAt && n2 - cycAt > 8000) { cycAt = 0; reopening = false; if (Serial) Serial.printf("DPS port reset: no device\n"); }
+       uint8_t f[32]; while (q && xQueueReceive(q, f, 0) == pdTRUE) {}
+       continue;
+     }
+     errStep();
+     const uint32_t now = millis();
+-    // 3.27: no answer for 6 s although the supply is still plugged in (a write that never finished blocks every later one,
++    if (resets && get().t) { resets = 0; usbBoot = 0; }
++    // 3.27: no answer for 6 s (3.60: 4.5 s, the phone app gives up after 15 s) although the supply is still plugged in (a write that never finished blocks every later one,
+     // or the read stopped after a USB error from motor noise): close and open it again, like pulling the cable
+-    if (now - openedAt > 6000 && now - lastData > 6000 && now - lastReopen > 8000) {
+-      const bool again = lastReopen && !get().t;          // 3.37: not one answer since the last reopen: reopening alone does not help
++    if (now - openedAt > 4500 && now - lastData > 4500 && now - lastReopen > 4500) {
++      if (get().t) { if (lostWhy != 4) lostWhy = 1; ++nStall; }
++      const bool again = ctlBusy || (lastReopen && !get().t);          // 3.37: not one answer since the last reopen: reopening alone does not help
+       lastReopen = now; const uint8_t ad = curAddr;
+       if (Serial) Serial.printf("DPS stalled %lus: %s\n", (unsigned long)((now - lastData) / 1000), again ? "port reset" : "reopen");
+-      if (again) { lastReopen = 0; portReset(); continue; }
++      if (again) { lastReopen = 0; portReset(true); continue; }
+       reopening = true; closeDev(); vTaskDelay(pdMS_TO_TICKS(150)); const bool ok = openDev(ad);
+       if (ok) { reopening = false; lastHello = 0; }
+       else { retryAddr = ad; retryN = 0; retryAt = millis() + 1000; if (Serial) Serial.printf("DPS reopen failed: retry\n"); }   // reopening stays on
+@@ -401,7 +447,7 @@
+         if (usb_host_transfer_submit(xOut) != ESP_OK) outBusy = false;
+         const uint32_t t0 = millis();
+         while (outBusy && millis() - t0 < 1500) usb_host_client_handle_events(client, pdMS_TO_TICKS(5));
+-        if (outBusy) { outBusy = false; outBad = true; if (Serial) Serial.printf("DPS write timeout\n"); }
++        if (outBusy) { outBusy = false; outBad = true; lostWhy = 4; if (Serial) Serial.printf("DPS write timeout\n"); }
+         vTaskDelay(pdMS_TO_TICKS(40));                    // the supply needs a small gap between frames
+       }
+     }
+@@ -1007,7 +1053,8 @@
+   const int i = pageSel;
+   if (scanSt == 2 && i >= 0 && i < (int)scanN) { char hx[65]; hexOf((const uint8_t*)nets[i].ssid, strlen(nets[i].ssid), hx); snprintf(pg, sizeof(pg), ";RWP=%d.%d.%d.%s", i, (int)nets[i].rssi, nets[i].lock ? 1 : 0, hx); }
+   char br[16] = "0"; if (phSlot >= 0 && phSlot < nPre) snprintf(br, sizeof(br), "%d.%08lx", phSlot + 1, (unsigned long)fnv(presets[phSlot]));   // 3.55
+-  snprintf(o, cap, "%s%s;BMV=PWR%02X%02X;RM=1;RMS=%d;RMN=%u;RMR=%d;RMD=%d;RWS=%u.%u;BRK=%s%s", gHang[0] ? ";HNG=" : "", gHang, (unsigned)pwrOn, (unsigned)pwrOff, enabled() ? 1 : 0, (unsigned)netState.load(), (int)running.load(), (int)dps::ready(), (unsigned)scanSt.load(), (unsigned)scanN.load(), br, pg);
++  char us[24] = ""; if (dps::nStall || dps::nReset) snprintf(us, sizeof(us), "U%u.%u.%u", (unsigned)dps::nStall, (unsigned)dps::nReset, (unsigned)dps::lostWhy);   // 3.60: supply link lost, port resets, last reason (in the app's error reports)
++  snprintf(o, cap, "%s%s;BMV=PWR%02X%02X%s;RM=1;RMS=%d;RMN=%u;RMR=%d;RMD=%d;RWS=%u.%u;BRK=%s%s", gHang[0] ? ";HNG=" : "", gHang, (unsigned)pwrOn, (unsigned)pwrOff, us, enabled() ? 1 : 0, (unsigned)netState.load(), (int)running.load(), (int)dps::ready(), (unsigned)scanSt.load(), (unsigned)scanN.load(), br, pg);
+ }
+ static bool busy() { return running; }
+ static void serialLine(const char* s) {                   // RM ssid|pass|key  /  RM OFF  /  RM  (status)  /  RM STOP
+@@ -1015,6 +1062,7 @@
+   if (strcmp(s, "RM SCAN") == 0) { onZ(255); return; }
+   if (strncmp(s, "RM NET ", 7) == 0) { const int i = atoi(s + 7); if (i >= 0 && i < (int)scanN) Serial.printf("RM net %d %s %d %d\n", i, nets[i].ssid, (int)nets[i].rssi, (int)nets[i].lock); return; }
+   if (strcmp(s, "RM HANG") == 0) { if (Serial) Serial.printf("RM hang test\n"); for (;;) vTaskDelay(100); }   // 3.52: test of the restart after a stuck loop
++  if (strcmp(s, "RM USB") == 0) { if (Serial) Serial.printf("RM usb open=%d lost=%u resets=%u why=%u next=%ld\n", (int)dps::isOpen, (unsigned)dps::nStall, (unsigned)dps::nReset, (unsigned)dps::lostWhy, dps::nextReset ? (long)(int32_t)(dps::nextReset - millis()) : 0L); return; }   // 3.60
+   if (strcmp(s, "RM STOP") == 0) { stopRun("시리얼로 멈췄어요"); return; }
+   if (strncmp(s, "RM RUN ", 7) == 0) { startRun(s + 7); return; }
+   if (strcmp(s, "RM OFF") == 0) { yTotal = 0; const bool u = gUnlocked; gUnlocked = true; applyY(); gUnlocked = u; return; }
+--- a/new/tools/port_cores3.js
++++ b/new/tools/port_cores3.js
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.59";', 'static const char* const APP_VER  = "3.59";   // 3.58/3.59 CoreS3: the output never stays on by itself (owner, lease, confirmed off); 3.55 CoreS3: the phone\'s break-in settings are saved here as soon as they are changed (BLE B, INFO BRK); 3.54 CoreS3: touch panel read by its own task (no lost taps), pano measuring waits while a finger is on the screen, a mode change with the motor running keeps the pano (no half value); 3.52 CoreS3: a stuck main loop is noticed (output off, restart, place in INFO HNG); 3.51 CoreS3: easy mode screen; 3.50 CoreS3: motor-side voltage on the screen (line loss from the app, BLE C); 3.49 CoreS3: power button during a phone cleaning / break-in always stops it (BLE J); 3.48 CoreS3: Korean font filled, menu says 시계 and 콕핏 / 포뮬러 E; 3.47: 4 screen themes on all devices (cockpit / F1 / WRC / Formula E), the phone app picks them (BLE Y + 1 byte 0..3, INFO THM + THN=4, serial THEME 0..3); 3.46 CoreS3: screen theme picked by the user (F1 / cockpit) in the settings or the app (BLE Y + 1 byte, INFO THM, serial THEME); 3.45 CoreS3: F1 theme screen (black/white/racing red, slanted cards, chequered status line, F1 shift lights); 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.60";', 'static const char* const APP_VER  = "3.60";   // 3.60 CoreS3: supply link never given up; 3.58/3.59 CoreS3: the output never stays on by itself (owner, lease, confirmed off); 3.55 CoreS3: the phone\'s break-in settings are saved here as soon as they are changed (BLE B, INFO BRK); 3.54 CoreS3: touch panel read by its own task (no lost taps), pano measuring waits while a finger is on the screen, a mode change with the motor running keeps the pano (no half value); 3.52 CoreS3: a stuck main loop is noticed (output off, restart, place in INFO HNG); 3.51 CoreS3: easy mode screen; 3.50 CoreS3: motor-side voltage on the screen (line loss from the app, BLE C); 3.49 CoreS3: power button during a phone cleaning / break-in always stops it (BLE J); 3.48 CoreS3: Korean font filled, menu says 시계 and 콕핏 / 포뮬러 E; 3.47: 4 screen themes on all devices (cockpit / F1 / WRC / Formula E), the phone app picks them (BLE Y + 1 byte 0..3, INFO THM + THN=4, serial THEME 0..3); 3.46 CoreS3: screen theme picked by the user (F1 / cockpit) in the settings or the app (BLE Y + 1 byte, INFO THM, serial THEME); 3.45 CoreS3: F1 theme screen (black/white/racing red, slanted cards, chequered status line, F1 shift lights); 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
