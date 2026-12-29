@@ -68,7 +68,9 @@ enum PanoMode { MODE_VIB, MODE_MIC, MODE_BOTH }; enum PanoRange { RANGE_AUTO, RA
 static void applyMode(PanoMode m) { gMode = m; } static void applyRange(PanoRange r) { gRange = r; } static bool winOn() { return false; } static void clearWindow(const char*) {}
 static std::string lastBanner; static void showBanner(const char* t, uint16_t, uint32_t) { lastBanner = t; } static void bleUpdateInfo(bool) {} static void markActive() {} static uint16_t bleMtu() { return 180; } static void dpsNotify(const uint8_t*, size_t) {}
 static void configTime(int, int, const char*, const char*, const char*) {}
-static struct { void restart() { ::printf("restart\n"); } } ESP;
+static int restarts = 0; static struct { void restart() { ++restarts; } } ESP;
+#define RTC_NOINIT_ATTR
+namespace ota { static bool busy() { return false; } }
 // ---- the simulated DPS-150, motor and relay
 struct Sup { bool plugged = false, on = false; float v = 3, i = 3, ovp = 13, ocp = 5.2; int eatOff = 0; bool silent = false; uint32_t onMs = 0, lastOn = 0; int offs = 0, ons = 0, badRelay = 0, quickRelay = 0, relays = 0; std::vector<std::string> log; } S;
 static bool supOn() { return S.on; } static void supLast() { S.lastOn = T; }
@@ -90,25 +92,30 @@ struct usb_host_config_t { bool skip_phy_setup; int intr_flags; };
 static void (*evCb)(const usb_host_client_event_msg_t*, void*) = nullptr; static bool regd = false, told = false; static usb_transfer_t* inT = nullptr; static int dummy;
 struct Ev { uint32_t at; std::function<void()> f; }; static std::vector<Ev> evs;
 static std::deque<std::vector<uint8_t>> rxq;
+// 3.60: a USB port that behaves badly. deadFor = port power cycles until the device comes up again (or answers again); ctlHang = control
+// transfers never end; libCrash = calls that stop the CoreS3 in the ESP-IDF 5.5 USB library (assert / abort)
+struct Usb { int deadFor = 0; bool ctlHang = false, power = true, open = false, claimed = false; int cycles = 0, libCrash = 0; usb_transfer_t* ctlT = nullptr; } U;
+static bool present() { return S.plugged && U.power; }
+struct usb_host_lib_info_t { int num_devices, num_clients; }; static esp_err_t usb_host_lib_info(usb_host_lib_info_t* i) { i->num_devices = present(); i->num_clients = 1; return 0; }
 static void frm(uint8_t reg, std::vector<uint8_t> d) { std::vector<uint8_t> f{ 0xF0, 0xA1, reg, (uint8_t)d.size() }; unsigned s = reg + d.size(); for (auto x : d) { f.push_back(x); s += x; } f.push_back(s & 255); for (size_t o = 0; o < f.size(); o += 64) rxq.emplace_back(f.begin() + o, f.begin() + std::min(f.size(), o + 64)); }
-static void supGet(const uint8_t* f) { if (!S.plugged) return; const uint8_t cmd = f[1], reg = f[2]; const uint8_t* d = f + 4; float fv; memcpy(&fv, d, 4);
+static void supGet(const uint8_t* f) { if (!S.plugged || U.deadFor > 0) return; const uint8_t cmd = f[1], reg = f[2]; const uint8_t* d = f + 4; float fv; memcpy(&fv, d, 4);
   if (cmd == 0xB1) { if (reg == 193) S.v = fv; else if (reg == 194) S.i = fv; else if (reg == 209) S.ovp = fv; else if (reg == 210) S.ocp = fv;
     else if (reg == 219) { if (d[0] == 1) { ++S.ons; S.on = true; slog("output ON"); } else { ++S.offs; if (S.eatOff > 0) { --S.eatOff; slog("OFF lost"); return; } if (S.on) slog("output OFF"); S.on = false; } if (!S.silent) frm(219, { (uint8_t)S.on }); } }
   else if (cmd == 0xA1 && !S.silent) { if (reg == 255) { std::vector<uint8_t> b(139, 0); auto p = [&](int o, float x) { memcpy(&b[o], &x, 4); }; p(0, 20); p(4, S.v); p(8, S.i); p(12, S.on ? S.v : 0); p(16, S.on ? 1.0f : 0); p(76, S.ovp); p(80, S.ocp); b[107] = S.on; b[109] = 1; frm(255, b); } else if (reg == 222) frm(222, { 'D', 'P', 'S' }); } }
 static esp_err_t usb_host_transfer_submit(usb_transfer_t* t) { if (!S.plugged) return 1; if (t->bEndpointAddress & 0x80) { inT = t; return 0; } std::vector<uint8_t> v(t->data_buffer, t->data_buffer + t->num_bytes); evs.push_back({ T + 3, [=] { supGet(v.data()); t->status = 0; t->callback(t); } }); return 0; }
-static esp_err_t usb_host_transfer_submit_control(usb_host_client_handle_t, usb_transfer_t* t) { evs.push_back({ T + 2, [=] { t->status = 0; t->callback(t); } }); return 0; }
-static void usbPump() { if (!regd) return; if (S.plugged && !told) { told = true; usb_host_client_event_msg_t m{}; m.event = USB_HOST_CLIENT_EVENT_NEW_DEV; m.new_dev.address = 1; evCb(&m, nullptr); } if (!S.plugged && told) { told = false; inT = nullptr; rxq.clear(); usb_host_client_event_msg_t m{}; m.event = USB_HOST_CLIENT_EVENT_DEV_GONE; evCb(&m, nullptr); }
+static esp_err_t usb_host_transfer_submit_control(usb_host_client_handle_t, usb_transfer_t* t) { if (U.ctlHang) { U.ctlT = t; return 0; } evs.push_back({ T + 2, [=] { t->status = 0; t->callback(t); } }); return 0; }
+static void usbPump() { if (!regd) return; if (present() && !told && U.deadFor <= 0) { told = true; usb_host_client_event_msg_t m{}; m.event = USB_HOST_CLIENT_EVENT_NEW_DEV; m.new_dev.address = 1; evCb(&m, nullptr); } if (!present() && told) { told = false; if (U.ctlT) { usb_transfer_t* c = U.ctlT; U.ctlT = nullptr; c->status = 1; c->callback(c); } inT = nullptr; rxq.clear(); usb_host_client_event_msg_t m{}; m.event = USB_HOST_CLIENT_EVENT_DEV_GONE; evCb(&m, nullptr); }
   for (size_t i = 0; i < evs.size();) if ((int32_t)(T - evs[i].at) >= 0) { auto f = evs[i].f; evs.erase(evs.begin() + i); f(); } else ++i;
   if (inT && !rxq.empty()) { usb_transfer_t* t = inT; inT = nullptr; auto v = rxq.front(); rxq.pop_front(); memcpy(t->data_buffer, v.data(), v.size()); t->actual_num_bytes = v.size(); t->status = 0; t->callback(t); } }
 static esp_err_t usb_host_client_handle_events(usb_host_client_handle_t, uint32_t ms) { for (uint32_t k = 0; k < ms; ++k) { usbPump(); coWait(1); } return 0; }
 static esp_err_t usb_host_client_register(const usb_host_client_config_t* c, usb_host_client_handle_t*) { evCb = c->async.client_event_callback; regd = true; return 0; }
 static esp_err_t usb_host_transfer_alloc(int, int, usb_transfer_t** t) { *t = new usb_transfer_t{}; return 0; }
 static esp_err_t usb_host_install(const usb_host_config_t*) { return 0; } static esp_err_t usb_host_lib_handle_events(uint32_t, uint32_t*) { coWait(1000000); return 0; } static void usb_host_device_free_all() {}
-static void usb_host_lib_set_root_port_power(bool on) { if (on) told = false; }
-static esp_err_t usb_host_device_open(usb_host_client_handle_t, uint8_t, usb_device_handle_t* d) { if (!S.plugged) return 1; *d = &dummy; rxq.clear(); return 0; }
+static esp_err_t usb_host_lib_set_root_port_power(bool on) { if (on && !U.power) { ++U.cycles; if (U.deadFor > 0) --U.deadFor; if (!U.deadFor) U.ctlHang = false; } U.power = on; return 0; }
+static esp_err_t usb_host_device_open(usb_host_client_handle_t, uint8_t, usb_device_handle_t* d) { if (!present()) return 1; *d = &dummy; rxq.clear(); return 0; }
 static void usb_host_get_device_descriptor(usb_device_handle_t, const usb_device_desc_t** d) { static usb_device_desc_t x{ 0x2e3c, 0x5740 }; *d = &x; }
 static esp_err_t usb_host_get_active_config_descriptor(usb_device_handle_t, const usb_config_desc_t** d) { static uint8_t b[] = { 9, 2, 32, 0, 1, 1, 0, 0x80, 50, 9, 4, 1, 0, 2, 0x0A, 0, 0, 0, 7, 5, 0x81, 2, 64, 0, 0, 7, 5, 0x01, 2, 64, 0, 0 }; *d = (const usb_config_desc_t*)b; return 0; }
-static esp_err_t usb_host_interface_claim(usb_host_client_handle_t, usb_device_handle_t, int, int) { return 0; } static void usb_host_interface_release(usb_host_client_handle_t, usb_device_handle_t, int) {} static void usb_host_device_close(usb_host_client_handle_t, usb_device_handle_t) { inT = nullptr; }
+static esp_err_t usb_host_interface_claim(usb_host_client_handle_t, usb_device_handle_t, int, int) { return 0; } static esp_err_t usb_host_interface_release(usb_host_client_handle_t, usb_device_handle_t, int) { return 0; } static esp_err_t usb_host_device_close(usb_host_client_handle_t, usb_device_handle_t) { if (U.ctlT) { ++U.libCrash; U.ctlT = nullptr; } inT = nullptr; return 0; }
 static void usb_host_endpoint_halt(usb_device_handle_t, int) {} static void usb_host_endpoint_flush(usb_device_handle_t, int) {} static void usb_host_endpoint_clear(usb_device_handle_t, int) {}
 // ---- Wi-Fi and server
 enum { WL_CONNECTED = 3, WIFI_STA = 1, WIFI_OFF = 0, WIFI_AUTH_OPEN = 0 }; static struct { int status() { return 3; } int RSSI() { return -50; } int RSSI(int) { return -50; } String SSID(int) { return ""; } int encryptionType(int) { return 0; } void mode(int) {} void disconnect(bool = false) {} void setAutoReconnect(bool) {} void begin(const char*, const char*) {} int scanNetworks(bool, bool) { return 0; } void scanDelete() {} } WiFi;

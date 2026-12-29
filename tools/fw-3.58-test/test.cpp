@@ -92,5 +92,22 @@ int main(int c, char** v) {
 #endif
   say("15. two quick taps on the screen button to stop must not switch it on again");
   S.on = false; run(3000); c3ui::tapPower(); run(1500); CHECK(S.on, "screen on"); c3ui::tapPower(); run(250); c3ui::tapPower(); run(3000); CHECK(!S.on, "the second tap switched it on again");
+  say("16. USB link lost by itself (errors 143, 146)");
+  auto back = [&](const char* n, uint32_t max) { const uint32_t t0 = T; while (!rmt::dps::ready() && T - t0 < max) run(50); CHECK(rmt::dps::ready(), "%s: no supply after %u s", n, max / 1000); ::printf("  %s: %s %.1f s, %d port resets\n", n, rmt::dps::ready() ? "back after" : "NOT back in", (T - t0) / 1000.0, U.cycles); U.cycles = 0; };
+  auto lose = [&](int dead, bool drop) { U.cycles = 0; U.deadFor = dead; if (drop) { S.plugged = false; run(30); S.plugged = true; } run(4500); };
+  S.on = false; run(3000);
+  c3ui::stationBtn(1); run(1500); CHECK(S.on, "on"); lose(1, false); back("silent until the port is reset", 12000); run(1500); CHECK(S.on, "short stall: must go on");
+  lose(3, true); CHECK(!rmt::dps::ready(), "sim: should be away"); back("left the bus, comes up at the 3rd reset", 120000); run(3000); CHECK(!S.on, "found again after a long loss: output off first");
+  U.deadFor = 0; run(3000); c3ui::stationBtn(1); run(1500); lose(1, true); c3ui::stationBtn(1); back("left the bus, 1st reset, OFF pressed meanwhile", 60000); run(3000); CHECK(!S.on, "OFF pressed while the link was away must arrive");
+  run(2000); U.libCrash = 0; U.ctlHang = true; lose(2, false); back("supply hangs completely (control transfers too)", 120000); CHECK(!U.libCrash, "closed a device with a running control transfer: the CoreS3 would crash (%d)", U.libCrash); U.ctlHang = false;
+  S.on = false; run(3000); restarts = 0; lose(1000, true); run(120000); CHECK(restarts == 1, "dead port with the supply on it: %d restarts, want 1", restarts); U.deadFor = 1; back("dead port, back later", 60000);
+  S.on = false; run(3000); restarts = 0; U.cycles = 0; S.plugged = false; run(180000); CHECK(!restarts, "cable pulled: must not restart"); S.plugged = true; back("cable pulled for 3 minutes and put back", 12000);
+  say("17. the relay stays still while the link to a supply that was on is lost");
+  U.deadFor = 0; S.on = false; run(4000); c3ui::stationBtn(1); run(1500); CHECK(S.on, "on"); S.badRelay = 0;
+  { const int r0 = S.relays; U.deadFor = 1000; S.plugged = false; run(30); S.plugged = true; run(3000); CHECK(!rmt::dps::live(), "sim: link should be lost");
+    const int d0 = gDir; rmt::reqDir = d0 ? 0 : 1; run(7000); CHECK(gDir == d0 && !S.badRelay, "app: relay moved with the output on"); c3ui::stationBtn(2); run(7000); CHECK(gDir == d0 && !S.badRelay, "button: relay moved with the output on");
+    U.deadFor = 1; for (int k = 0; k < 1500 && !rmt::dps::ready(); ++k) run(50); run(3000); CHECK(rmt::dps::ready() && !S.on, "back and off first"); rmt::reqDir = d0 ? 0 : 1; run(4000); CHECK(gDir != d0 && !S.badRelay, "moves again once the supply says off"); (void)r0; }
+  U.deadFor = 0; run(3000); S.plugged = false; run(3000); { const int d0 = gDir; rmt::reqDir = d0 ? 0 : 1; run(500); CHECK(gDir != d0, "supply unplugged while off: the relay must still work"); }
+  S.plugged = true; run(5000);
   ::printf("%d checks, %d failed\n", tests, bad); return bad ? 1 : 0;
 }
