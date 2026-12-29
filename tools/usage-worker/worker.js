@@ -620,7 +620,19 @@ let rcReady = false;
 async function rcTable(env) {
   if (rcReady) return;
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS rc (id TEXT PRIMARY KEY, dh TEXT, kh TEXT, st TEXT, st_t INTEGER DEFAULT 0, cmd TEXT, cmd_n INTEGER DEFAULT 0, ack_n INTEGER DEFAULT 0, cmd_t INTEGER DEFAULT 0, watch_t INTEGER DEFAULT 0, made INTEGER)').run();
+  // 2026-12-29: stops have their own numbers, so a later command cannot push out one the CoreS3 has not picked up yet (old databases: add them)
+  const have = new Set(((await env.DB.prepare('PRAGMA table_info(rc)').all()).results || []).map(x => x.name));
+  for (const c of ['x_n', 'x_t', 'off_n', 'off_t']) if (!have.has(c)) await env.DB.prepare(`ALTER TABLE rc ADD COLUMN ${c} INTEGER DEFAULT 0`).run();
   rcReady = true;
+}
+// A command that switches something on is only good for a moment: after 30 s without being picked up it is thrown away. A stop may be late.
+const RC_TTL = 30e3, RC_STOP_TTL = 10 * 60e3;
+function rcPending(r, ack, now) {                      // what the CoreS3 still has to do, in order
+  const l = [];
+  if ((r.x_n || 0) > ack && now - (r.x_t || 0) < RC_STOP_TTL) l.push({ n: r.x_n, c: 'X' });
+  if ((r.off_n || 0) > ack && now - (r.off_t || 0) < RC_STOP_TTL) l.push({ n: r.off_n, c: 'P 0' });
+  if (r.cmd && r.cmd_n > ack && now - (r.cmd_t || 0) < RC_TTL) l.push({ n: r.cmd_n, c: r.cmd });
+  return l.sort((a, b) => a.n - b.n);
 }
 const sha256hex = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const rcTxt = (t, status = 200) => new Response(t, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -641,11 +653,11 @@ async function rcDev(req, env) {                       // from the CoreS3
     r = { id, dh, kh: kh || '', cmd_n: 0, watch_t: 0, cmd: '' };
   } else if (r.dh !== dh) return rcTxt('E taken', 403);
   if (kh !== null && kh !== r.kh) { await env.DB.prepare('UPDATE rc SET kh = ?2, cmd = NULL WHERE id = ?1').bind(id, kh).run(); r.cmd = ''; }
-  await env.DB.prepare('UPDATE rc SET st = ?2, st_t = ?3, ack_n = MAX(ack_n, ?4) WHERE id = ?1').bind(id, st, now, ack).run();
+  // cmd_n follows ack: after this row was deleted and made again the numbers started at 1, and the CoreS3 ignored everything up to its old one
+  await env.DB.prepare('UPDATE rc SET st = ?2, st_t = ?3, ack_n = MAX(ack_n, ?4), cmd_n = MAX(cmd_n, ?4) WHERE id = ?1').bind(id, st, now, ack).run();
   const lines = [];
   if (kh !== null) lines.push('K 1');
-  if (r.cmd && r.cmd_n > ack && now - (r.cmd_t || 0) < 10 * 60e3) lines.push('N ' + r.cmd_n, 'C ' + r.cmd);
-  else if (r.cmd_n > ack) lines.push('N ' + r.cmd_n);   // too old: skip it (only the number)
+  for (const x of rcPending(r, ack, now)) lines.push('N ' + x.n, 'C ' + x.c);
   lines.push('F ' + (now - (r.watch_t || 0) < 45e3 ? 3 : 20));
   return rcTxt(lines.join('\n') + '\n');
 }
@@ -663,7 +675,8 @@ async function rcGet(req, env) {                       // from the phone: status
   const now = Date.now();
   await env.DB.prepare('UPDATE rc SET watch_t = ?2 WHERE id = ?1').bind(r.id, now).run();
   let st = null; try { st = JSON.parse(r.st || 'null'); } catch (e) {}
-  return json({ st, t: r.st_t || 0, now, n: r.cmd_n || 0, ack: r.ack_n || 0, cmd: r.cmd || '' });
+  const ack = r.ack_n || 0;                            // lost: the last command was not picked up in time and will not be done any more
+  return json({ st, t: r.st_t || 0, now, n: r.cmd_n || 0, ack, cmd: r.cmd || '', lost: !!(r.cmd && r.cmd_n > ack && now - (r.cmd_t || 0) >= RC_TTL) });
 }
 async function rcCmd(req, env) {                       // from the phone: "S <program>" start, "X" stop, P / D / M (3.25)
   let b; try { b = JSON.parse(await req.text()); } catch (e) { return json({ error: 'bad' }, 400); }
@@ -672,8 +685,11 @@ async function rcCmd(req, env) {                       // from the phone: "S <pr
   // 3.25: also P 0 / P 1 <V> <A> (output), D 0|1 (direction), M 0|1|2 (measuring mode)
   if (!(c === 'X' || /^S [0-9a-z=.,;|]{1,400}$/.test(c) || /^P (0|1 \d{1,2}(\.\d{1,3})? \d(\.\d{1,3})?)$/.test(c) || /^D [01]$/.test(c) || /^M [0-2]$/.test(c))) return json({ error: 'bad' }, 400);
   const now = Date.now();
-  await env.DB.prepare('UPDATE rc SET cmd = ?2, cmd_n = cmd_n + 1, cmd_t = ?3, watch_t = ?3 WHERE id = ?1').bind(r.id, c, now).run();
-  return json({ ok: true, n: (r.cmd_n || 0) + 1 });
+  // a stop throws away whatever was still waiting and keeps its own place, so nothing sent after it can replace it
+  const stop = c === 'X' ? 'x' : c === 'P 0' ? 'off' : '';
+  const u = stop ? await env.DB.prepare(`UPDATE rc SET cmd = NULL, cmd_n = cmd_n + 1, ${stop}_n = cmd_n + 1, ${stop}_t = ?2, watch_t = ?2 WHERE id = ?1 RETURNING cmd_n`).bind(r.id, now).first()
+    : await env.DB.prepare('UPDATE rc SET cmd = ?2, cmd_n = cmd_n + 1, cmd_t = ?3, watch_t = ?3 WHERE id = ?1 RETURNING cmd_n').bind(r.id, c, now).first();
+  return json({ ok: true, n: (u && u.cmd_n) || (r.cmd_n || 0) + 1 });
 }
 async function rcList(env) {                           // 관리 화면: registered CoreS3s (no keys)
   await rcTable(env);
