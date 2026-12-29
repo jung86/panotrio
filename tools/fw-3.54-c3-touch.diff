@@ -1,0 +1,449 @@
+diff -ru a/PanoTrio/PanoTrio.ino b/PanoTrio/PanoTrio.ino
+--- a/PanoTrio/PanoTrio.ino	2026-12-27 06:50:47.384563391 +0000
++++ b/PanoTrio/PanoTrio.ino	2026-12-27 06:50:47.389146921 +0000
+@@ -51,7 +51,7 @@
+ #define LP(n) do { gLoopAt = (n); } while (0)
+ static char gHang[16] = "";
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.53";
++static const char* const APP_VER  = "3.54";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -179,6 +179,7 @@
+ static bool     gSave   = true;                          // slower CPU while no motor is running
+ static uint32_t gActiveMs = 0;                           // last activity: motor, button, app
+ static bool     gDimmed = false, gSlow = false;
++static std::atomic<bool> gTcDown{ false }; static volatile uint32_t gTcAt = 0, gTcUp = 0;   // 3.54 CoreS3: finger on the screen now / last press / last release (pano_c3ui.h touchTask)
+ static uint32_t gVibSeenMs = 0;                          // last time a vibration line was seen while waiting (wakes the microphone)
+ static uint32_t gMicAskMs = 0;                           // when the microphone was last asked to start again
+ static void markActive() { gActiveMs = millis(); }
+@@ -963,15 +964,52 @@
+ // (RESULT, the same-motor resume from HOLD, a short drop-out), stops at the last moment the motor was seen when it
+ // goes to HOLD (shown grey), and starts again from 0 when the motor comes back after more than 3 s of rest.
+ // Not shown while waiting (WAIT, clock). VIB-only mode: running = a valid vibration reading.
++// 3.54: the value measured just before a mode change while the motor keeps running. The new mode starts from scratch,
++// and motors whose sound / vibration carries lines at half the rotation frequency were then sometimes read as half.
++// The motor did not stop, so a new reading of 1/2 or 1/3 of that value is checked against it (keepUp). Forgotten
++// when the motor stops, on a range / window change, on 'X' (measure again) and when two results do not fit it.
++static float    gKeepHz = 0;                             // 0 = none
++static bool     gKeepSnd = false;                        // that value was already checked with the sound (not VIB mode)
++static uint8_t  gKeepMiss = 0;
++static uint32_t gKeepSeen = 0;                           // last time the motor was seen running
++static void  keepClear() { gKeepHz = 0; gKeepMiss = 0; }
++static float keepRef() {
++  if (gKeepHz > 0 && (millis() - gKeepSeen > 5000u || gKeepHz < rangeMin() || gKeepHz > rangeMax())) keepClear();
++  return gKeepHz;
++}
++static int keepRatio(float f) {                          // 2 / 3: f is that part of the kept value, else 0
++  const float ref = keepRef();
++  if (ref <= 0 || f <= 0) return 0;
++  for (int k = 2; k <= 3; ++k) if (fabsf(k * f - ref) <= 0.05f * ref) return k;
++  return 0;
++}
++// vibration reading at 1/2 or 1/3 of the kept value: the line at the kept value if it is there and the stronger one
++// (a motor that really slowed down has its strongest line at the new speed), else v unchanged
++static pano::Estimate keepUp(const pano::Estimate& v) {
++  const int k = v.valid ? keepRatio(v.freq) : 0;
++  if (!k) return v;
++  const pano::Estimate lo = vibAround(v.freq), hi = vibAround(k * v.freq);
++  if (!hi.valid || hi.level < VIB_MIN_MG || (lo.valid && hi.level < lo.level)) return v;
++  if (Serial) Serial.printf("KEEP fix %.1f -> %.1f\n", v.freq, hi.freq);
++  return hi;
++}
++static void keepResult(float hz) {                       // a result of the new mode: follow it, or drop the kept value
++  const float ref = keepRef();
++  if (ref <= 0 || hz <= 0) return;
++  if (fabsf(hz - ref) <= 0.07f * ref) { gKeepHz = hz; gKeepMiss = 0; }
++  else if (++gKeepMiss >= 2) keepClear();
++}
++
+ static uint32_t gRunT0 = 0, gRunSeen = 0, gRunStop = 0;  // start, last seen running, stop time (0 = running)
+ static bool     gRunHave = false;
+ static void runOn(uint32_t now) {                       // the motor runs now
+   if (!gRunHave || (gRunStop && now - gRunStop > 3000u)) {
+     gRunT0 = now; if (Serial) Serial.printf("RUN start\n");
+   } else if (gRunStop && Serial) Serial.printf("RUN resume\n");
+-  gRunHave = true; gRunStop = 0; gRunSeen = now;
++  gRunHave = true; gRunStop = 0; gRunSeen = now; gKeepSeen = now;
+ }
+ static void runOff() {                                  // the motor stopped (at the last time it was seen)
++  keepClear();
+   if (!gRunHave || gRunStop) return;
+   gRunStop = gRunSeen ? gRunSeen : 1;
+   if (Serial) Serial.printf("RUN stop %lu s\n", (unsigned long)((gRunStop - gRunT0) / 1000u));
+@@ -991,10 +1029,12 @@
+   if (low) seg = (accCap >= 16384) ? 3 : 2;
+   pano::Estimate v = vibEstimate(n, seg);
+   if (!v.valid && seg > 1) v = vibEstimate(n, 1);      // not enough samples yet / changing speed
++  v = keepUp(v);
+   setVib(v);
+   if (v.valid) runOn(now); else if (now - gRunSeen > 1500u) runOff();   // 3.31: run time
+   if (steadyReading(v)) {
+     setBig(true, v.freq, TFT_WHITE);
++    keepResult(v.freq);
+     setStatus(accFsValid.load() ? "VIB OK" : "VIB OK (calibrating)", TFT_GREEN);
+     gLastValidMs = now;
+   } else if (v.valid) {
+@@ -1109,7 +1149,13 @@
+       if (freeAltTop && freeAltE >= 0.6f && freeAltF >= rangeMin() && freeAltF <= rangeMax()) {
+         if (Serial) Serial.printf("MIC 2x %.1f -> %.1f (%.0f%%)\n", free.freq, freeAltF, freeAltE * 100.0f);
+         free.freq = freeAltF;
++      } else if (freeAltTop && freeAltF >= rangeMin() && freeAltF <= rangeMax()
++                 && ((freeAltE >= 0.25f && keepRatio(free.freq) == 2)                       // 3.54: half of the value before the mode change
++                     || (freeAltE >= 0.4f && bsVibHz > 0 && fabsf(freeAltF - bsVibHz) <= 0.04f * bsVibHz))) {   // or of the result on screen (share wobbles around 60 %)
++        if (Serial) Serial.printf("KEEP mic %.1f -> %.1f (%.0f%%)\n", free.freq, freeAltF, freeAltE * 100.0f);
++        free.freq = freeAltF;
+       }
++      keepResult(free.freq);
+       bsVibHz = free.freq; bsVibRaw = free.freq;
+       snprintf(sM, sizeof(sM), "M %.1f", free.freq);
+       snprintf(sMl, sizeof(sMl), "%.0f dB x%d%s", free.level, free.info, gMicClip ? " CLIP" : "");
+@@ -1121,6 +1167,9 @@
+     logLine("NOVIB", v, free, 0); return false;
+   }
+   const float raw = v.freq;
++  v = keepUp(v);                                         // 3.54: not half of the value before a mode change
++  const float keep = keepRef();
++  const bool keepOk = keep > 0 && fabsf(v.freq - keep) <= 0.05f * keep;   // both agree: only strong evidence may halve it
+   if (bsVibHz > 0) {                                     // keep following the same motor line
+     const float h = harmonicOf(v.freq, bsVibHz);
+     // the fix stays inside the range / window
+@@ -1134,12 +1183,13 @@
+   const float fmin = rangeMin(), fmax = rangeMax();
+   const float fminH = winOn() ? fmin : 0.75f * fmin;     // with a window, v/k must stay inside it
+   pano::Estimate mh, mf; int hk = 0;
+-  for (int k = 2; k <= 3; ++k) {
++  const float over = keepOk ? 2.0f : 1.2f;
++  for (int k = 2; k <= 3 && !(keepOk && gKeepSnd); ++k) {
+     if (v.freq / k < fminH) break;
+     pano::Estimate t = dsp.guidedMic(v.freq / k, gMicAmp);
+-    if (t.valid && (t.info % k) != 0 && t.snr > 1.2f * (m.valid ? m.snr : 0.0f) && (!hk || t.snr > mh.snr)) { mh = t; hk = k; }
++    if (t.valid && (t.info % k) != 0 && t.snr > over * (m.valid ? m.snr : 0.0f) && (!hk || t.snr > mh.snr)) { mh = t; hk = k; }
+   }
+-  if (!hk && free.valid && free.info >= 2) {             // the sound on its own says v is k x the motor value
++  if (!hk && !keepOk && free.valid && free.info >= 2) {             // the sound on its own says v is k x the motor value
+     for (int k = 2; k <= 3; ++k)
+       if (fabsf(v.freq / free.freq - k) <= 0.02f * k && free.freq >= fminH) {
+         pano::Estimate t = dsp.guidedMic(free.freq, gMicAmp);
+@@ -1155,7 +1205,7 @@
+   if (halfSnd) {
+     pano::Estimate vh = vibAround(v.freq / hk);
+     const float hf = vh.valid ? vh.freq : mh.freq;
+-    if ((vh.valid || mh.snr >= 2.0f * (m.valid ? m.snr : 0.0f)) && (!winOn() || (hf >= fmin && hf <= fmax))) {
++    if ((vh.valid || (!keepOk && mh.snr >= 2.0f * (m.valid ? m.snr : 0.0f))) && (!winOn() || (hf >= fmin && hf <= fmax))) {
+       Serial.printf("HALF fix %.1f -> %.1f\n", v.freq, vh.valid ? vh.freq : mh.freq);
+       v.freq = vh.valid ? vh.freq : mh.freq; m = mh;
+     }
+@@ -1168,6 +1218,7 @@
+   }
+   setVib(v);
+   bsVibHz = v.freq; bsVibRaw = raw;
++  keepResult(v.freq);
+   char st[32];
+   if (gMode == MODE_MIC) {                                // sound mode: the big number is the sound value
+     if (m.valid) {
+@@ -1268,6 +1319,9 @@
+ static bool bgNear(float f) { return gBgHz > 0 && fabsf(f - gBgHz) <= 0.03f * gBgHz; }
+ static void bgTrack(const pano::Estimate& r, uint32_t now) {
+   static float lastLo = -1, lastHi = -1;
++  static uint32_t lastAt = 0;                            // 3.54: a line seen before the last measurement is not "steady since then":
++  if (!gBgOn && now - lastAt > 2500u) bgForget("gap");   // a motor coming back at that speed was taken as background at once
++  lastAt = now;
+   if (rangeMin() != lastLo || rangeMax() != lastHi) { lastLo = rangeMin(); lastHi = rangeMax(); bgForget("range"); }
+   const bool line = r.freq > 0 && r.snr >= 10.0f && r.level >= 0.25f * VIB_MIN_MG;
+   if (line && bgNear(r.freq)) {
+@@ -1371,6 +1425,7 @@
+       // still running at the same speed? (a stop or a speed change ends this result)
+       pano::Estimate q = quickVib();
+       bool steady = q.valid && (harmonicOf(q.freq, bsVibHz, 0.07f) > 0 || harmonicOf(q.freq, bsVibRaw, 0.07f) > 0);
++      if (!steady && q.valid) { const pano::Estimate u = keepUp(q); steady = u.freq != q.freq && fabsf(u.freq - bsVibHz) <= 0.07f * bsVibHz; }   // 3.54
+       if (!steady && gMode == MODE_MIC) {                // 3.12: sound mode: the same sound keeps the result
+         const pano::Estimate sq = micQuick();
+         steady = micHit(sq) && (harmonicOf(sq.freq, bsVibHz, 0.07f) > 0 || harmonicOf(bsVibHz, sq.freq, 0.07f) > 0);
+@@ -1445,8 +1500,16 @@
+ }
+ 
+ static void applyMode(PanoMode m) {
++  // 3.54: motor running and a value on screen: the new mode keeps it as a reference ('X' = same mode = really from scratch)
++  float keep = 0; bool snd = false; const uint32_t seen = gKeepSeen;
++  if (m != gMode) {
++    const bool live = gRunHave && !gRunStop && gShownHz > 0 && (gMode == MODE_VIB ? millis() - gLastValidMs < 4000u : bs == BS_RESULT);
++    if (live) { keep = gShownHz; snd = gMode != MODE_VIB || (gKeepSnd && keepRef() > 0); }
++    else { keep = keepRef(); snd = gKeepSnd; }           // changed again before the new mode had a value
++  }
+   gMode = m;
+-  resetBoth(); gLastValidMs = 0; gPrevHz = 0; gRedrawAll = true;
++  resetBoth(); gKeepHz = keep; gKeepSnd = snd; gKeepSeen = seen;
++  gLastValidMs = 0; gPrevHz = 0; gRedrawAll = true;
+   setBig(false, 0, TFT_WHITE); clearVib(); clearMic(); setStatus("", TFT_DARKGREY);
+   saveSettings();
+ }
+@@ -1646,7 +1709,7 @@
+   if (lastUsb == 0 || now - lastUsb > 3000) { lastUsb = now ? now : 1; usb = usbPowered(); }
+   const bool dim = gDimS && idle >= (uint32_t)gDimS * 1000u;
+   if (dim != gDimmed) { gDimmed = dim; M5.Display.setBrightness(dim ? (gSbOff ? 0 : (gBright < 20 ? gBright : 20)) : gBright); }
+-  setSlow(gSave && !motorRunning(now) && idle >= 5000 && !rmtActive());   // 3.18: remote mode keeps full speed
++  setSlow(gSave && !motorRunning(now) && idle >= (PANO_C3 ? 30000u : 5000u) && !rmtActive());   // 3.18: remote mode keeps full speed
+   {                                                      // microphone off while idle and no vibration in the last 3 s
+     const bool pause = gSlow && gMode != MODE_MIC && !(gVibSeenMs && now - gVibSeenMs < 3000);   // 3.12: sound mode keeps listening
+     if (!pause && gMicPause.load()) gMicAskMs = now;
+@@ -2682,6 +2745,18 @@
+   rmtSetup();                                            // 3.18 CoreS3 remote (Wi-Fi, DPS over USB)
+ }
+ 
++// 3.54 CoreS3: one pano measurement keeps the loop busy for 100-300 ms. While a finger is on the screen and shortly after, the
++// measurement waits (at most 1.5 s at a time), so a button answers at once.
++static bool touchFirst(uint32_t now) {
++#if PANO_C3
++  static uint32_t ran = 0;
++  const bool hot = gTcDown.load() || (gTcUp && (int32_t)(now - gTcUp) < 350);
++  if (hot && now - ran < 1500) return true;
++  ran = now;
++#endif
++  return false;
++}
++
+ void loop() {
+   M5.update();
+   const uint32_t now = millis();
+@@ -2735,7 +2810,7 @@
+   }
+ 
+   LP(20);
+-  switch (gMode) {
++  if (!touchFirst(now)) switch (gMode) {
+     case MODE_VIB:  stepVib(now);  break;
+     case MODE_MIC:  stepBoth(now); break;              // sound mode is also started by vibration
+     default:        stepBoth(now); break;
+diff -ru a/PanoTrio/pano_c3ui.h b/PanoTrio/pano_c3ui.h
+--- a/PanoTrio/pano_c3ui.h	2026-12-27 06:50:47.386164275 +0000
++++ b/PanoTrio/pano_c3ui.h	2026-12-27 06:50:47.389397015 +0000
+@@ -1057,8 +1057,9 @@
+   go(to[v]); tDirty = true;
+   if (gDimmed) { gDimmed = false; M5.Display.setBrightness(gBright); }
+ }
++static int findTap(int x, int y);
+ static void tap(int x, int y) {
+-  const int i = findHit(x, y); if (i < 0) return;
++  const int i = findTap(x, y); if (i < 0) return;
+   const Hit h = hits[i]; const uint32_t now = millis();
+   switch (h.id) {
+     case H_BACK: back(); break;
+@@ -1112,7 +1113,9 @@
+     } break;
+     case H_PV: { const auto s = rmt::dps::get(); openStep(P_V, 0, "출력 전압", rmt::dps::ready() ? rmt::dps::vsShown(s) : psV, 0.0f, 12.0f, 0.05f, 2, "V"); } break;
+     case H_PI: { const auto s = rmt::dps::get(); openStep(P_I, 0, "전류 제한", rmt::dps::ready() ? s.iset : psI, 0.1f, 5.0f, 0.1f, 1, "A"); } break;
+-    case H_POUT: { if (phoneJobBtn(1)) break; const auto s = rmt::dps::get(); if (s.on) rmt::dps::offSure(0, 0); else rmt::dps::out(true); toast(s.on ? "출력을 껐어요" : "출력을 켰어요"); } break;
++    case H_POUT: { if (phoneJobBtn(1)) break; const auto s = rmt::dps::get(); static uint32_t offAt = 0;
++      if (!s.on && offAt && now - offAt < 600) break;        // 3.54: a double tap on "off" must not switch it on again
++      if (s.on) { rmt::dps::offSure(0, 0); offAt = now | 1; } else rmt::dps::out(true); toast(s.on ? "출력을 껐어요" : "출력을 켰어요"); } break;
+     case H_PDIR: if (phoneJobBtn(2)) break; psuDir(h.arg); break;
+     case H_MOPT: onModal(h.arg); break;
+     case H_MMINUS: stepBy(-1); break;
+@@ -1124,42 +1127,112 @@
+   }
+   (void)now;
+ }
++// 3.54: the touch panel is read by its own task every 10 ms. Before, only the main loop read it (M5.update + touchPoll); while the
++// loop measured the pano or drew the screen (100-300 ms with a running motor) a short tap came and went unseen.
++// The task reads the FT6336 itself: M5GFX only looks when the panel's interrupt line is low, and that line is cleared for the
++// rest of a touch when one read comes back empty. The I2C bus is locked per transfer inside M5GFX (the IMU task uses it too).
++struct TEv { uint32_t t; int16_t x, y; uint8_t down, dim; };
++static QueueHandle_t tq = nullptr;
++static std::atomic<uint32_t> tPos{ 0 };                    // newest point (x << 16 | y) while the finger is down
++static int panelRead(int& x, int& y) {                     // 1 finger down, 0 none, -1 no / bad answer
++  uint8_t b[5];
++  if (!M5.In_I2C.readRegister(0x38, 0x02, b, 5, 400000)) return -1;
++  const int n = b[0] & 0x0F;
++  if (n == 0) return 0;
++  if (n > 2) return -1;                                    // the panel knows two fingers
++  m5gfx::touch_point_t p; p.x = (int16_t)((b[1] & 0x0F) << 8 | b[2]); p.y = (int16_t)((b[3] & 0x0F) << 8 | b[4]); p.size = 1; p.id = 0;
++  if (p.x > 330 || p.y > 330) return -1;
++  M5.Display.convertRawXY(&p, 1);
++  x = p.x < 0 ? 0 : p.x >= W ? W - 1 : p.x; y = p.y < 0 ? 0 : p.y >= H ? H - 1 : p.y;
++  return 1;
++}
++static void touchTask(void*) {
++  bool down = false; int up = 0, x = 0, y = 0; TickType_t last = xTaskGetTickCount();
++  for (;;) {
++    const TickType_t per = pdMS_TO_TICKS(gDimmed && !down ? 20 : 10);
++    if ((TickType_t)(xTaskGetTickCount() - last) >= per) { vTaskDelay(1); last = xTaskGetTickCount(); } else vTaskDelayUntil(&last, per);
++    if (ota::busy()) { vTaskDelay(pdMS_TO_TICKS(50)); last = xTaskGetTickCount(); if (!down) continue; }
++    const int r = panelRead(x, y);
++    if (r > 0) {
++      up = 0; tPos.store((uint32_t)x << 16 | (uint32_t)y);
++      if (!down) {
++        const TEv e = { millis(), (int16_t)x, (int16_t)y, 1, (uint8_t)gDimmed };
++        down = true; gTcAt = e.t; gTcDown.store(true);     // flag first: see the check at the end of touch()
++        xQueueSend(tq, &e, 0);
++      }
++    } else if (down && ++up >= (r < 0 ? 8 : 3)) {          // one or two empty reads in the middle of a touch are not a release
++      const uint32_t p = tPos.load(); const TEv e = { millis(), (int16_t)(p >> 16), (int16_t)(p & 0xFFFF), 0, 0 };
++      xQueueSend(tq, &e, 0);
++      down = false; up = 0; gTcUp = e.t; gTcDown.store(false);
++    }
++  }
++}
++static void touchBegin() {
++  tq = xQueueCreate(32, sizeof(TEv));
++  if (tq) xTaskCreatePinnedToCore(touchTask, "tch", 3072, nullptr, 4, nullptr, 1);
++}
++// A finger next to a button (up to 6 px, the gap between two buttons) still means the button.
++static int findTap(int x, int y) {
++  int b = findHit(x, y); if (b >= 0) return b;
++  int bd = 7;
++  for (int i = nHits - 1; i >= 0; --i) { const Hit& h = hits[i];
++    const int dx = x < h.x ? h.x - x : x >= h.x + h.w ? x - (h.x + h.w - 1) : 0, dy = y < h.y ? h.y - y : y >= h.y + h.h ? y - (h.y + h.h - 1) : 0;
++    const int d = dx > dy ? dx : dy; if (d < bd) { bd = d; b = i; } }
++  return b;
++}
++template <class G> static void pressBox(G& g, const Hit& h) { g.drawRoundRect(h.x, h.y, h.w, h.h, 6, CY); g.drawRoundRect(h.x + 1, h.y + 1, h.w - 2, h.h - 2, 5, CY); }
++// What is on the glass now. A tap belongs to the screen the finger saw: after a tap that opens another screen the next press waits
++// until that one is shown, and a press from before it was shown is dropped (it must not land on a button that came up under it).
++static uint32_t shKey = 0xFFFFFFFF, shAt = 0;
++static uint32_t viewKey() { return (uint32_t)scr | (uint32_t)mod << 8 | (uint32_t)modFor << 16; }
++static void shown() { const uint32_t k = viewKey(); if (k != shKey) { shKey = k; shAt = millis(); } }
++
++static void tPress(const TEv& e) {
++  tDown = true; tDrag = false; tx0 = e.x; ty0 = tyLast = e.y; tt0 = e.t; hold = H_NONE;
++  markActive();
++  if (gDimmed) { gDimmed = false; M5.Display.setBrightness(gBright); }
++  tIgnore = e.dim || (int32_t)(e.t - shAt) < 0 || millis() - e.t > 1500;   // only wakes the screen / meant the screen before / too old
++  if (tIgnore) { tDirty = tDirty || e.dim; return; }
++  const int i = findTap(e.x, e.y); if (i < 0) return;
++  const uint8_t id = hits[i].id;
++  if (id == H_MMINUS || id == H_MPLUS || id == H_EZM || id == H_EZP) { hold = id; holdArg = hits[i].arg; holdNext = e.t + 450; holdStep(); tDirty = true; }
++  if (id != H_MSHIELD && id != H_MOUT) pressBox(M5.Display, hits[i]);     // straight onto the screen: no waiting for a whole frame
++}
++static void tMove(int y) {
++  if (!tIgnore && (scr == SETS || scr == EDIT) && mod == M_NONE && (tDrag || abs(y - ty0) > 16)) {   // was 10 px (1.3 mm): a tap that slid a little became a scroll
++    tDrag = true; scroll -= y - tyLast; if (scroll < 0) scroll = 0; if (scroll > scrollMax) scroll = scrollMax; }
++  tyLast = y;
++}
++static void tRelease(int x, int y, uint32_t t) {
++  tMove(y); tDown = false; tDirty = true;
++  const int dx = x - tx0, dy = y - ty0;
++  if (tIgnore) return;
++  if (hold != H_NONE) { hold = H_NONE; return; }
++  if (dx > 70 && abs(dy) < 50 && t - tt0 < 700) { back(); return; }       // swipe right = back
++  // 3.23: a tap is good if the finger lifts within 24 px, or still on the same button it pressed
++  const int i0 = findTap(tx0, ty0);
++  if (!tDrag && ((abs(dx) < 24 && abs(dy) < 24) || (i0 >= 0 && findHit(x, y) == i0))) tap(tx0, ty0);
++}
+ static void touch() {
+-  auto d = M5.Touch.getDetail(); const uint32_t now = millis();
+-  if (d.wasPressed()) {
+-    tDown = true; tDrag = false; tx0 = d.x; ty0 = tyLast = d.y; tt0 = now;
+-    tIgnore = gDimmed;                                      // the first touch only wakes the screen
+-    const int i = tIgnore ? -1 : findHit(d.x, d.y);
+-    hold = (i >= 0 && (hits[i].id == H_MMINUS || hits[i].id == H_MPLUS || hits[i].id == H_EZM || hits[i].id == H_EZP)) ? hits[i].id : H_NONE; holdNext = now + 450;
+-    if (hold != H_NONE) { holdArg = hits[i].arg; holdStep(); }
+-    tDirty = true;                                          // show the pressed button right away
+-  }
+-  if (tDown && d.isPressed()) {
+-    if (hold != H_NONE && now >= holdNext) { holdStep(); holdNext = now + (now - tt0 > 2000 ? 40 : 110); }
+-    const int dy = d.y - tyLast;
+-    if ((scr == SETS || scr == EDIT) && mod == M_NONE && (tDrag || abs(d.y - ty0) > 10)) { tDrag = true; scroll -= dy; if (scroll < 0) scroll = 0; if (scroll > scrollMax) scroll = scrollMax; }
+-    tyLast = d.y;
+-  }
+-  if (tDown && d.wasReleased()) {
+-    tDown = false; tDirty = true;
+-    const int dx = d.x - tx0, dy = d.y - ty0;
+-    if (tIgnore) return;
+-    if (hold != H_NONE) { hold = H_NONE; return; }
+-    if (dx > 70 && abs(dy) < 50 && now - tt0 < 700) { back(); return; }   // swipe right = back
+-    // 3.23: a tap is good if the finger lifts within 24 px, or still on the same button it pressed
+-    const int i0 = findHit(tx0, ty0);
+-    if (!tDrag && ((abs(dx) < 24 && abs(dy) < 24) || (i0 >= 0 && findHit(d.x, d.y) == i0))) tap(tx0, ty0);
++  if (!tq) return;
++  TEv e;
++  while (xQueuePeek(tq, &e, 0) == pdTRUE) {
++    if (e.down && viewKey() != shKey) break;               // the new screen is not up yet: after the next frame
++    xQueueReceive(tq, &e, 0);
++    if (e.down) tPress(e); else if (tDown) tRelease(e.x, e.y, e.t);
+   }
++  if (!tDown) return;
++  if (!gTcDown.load() && uxQueueMessagesWaiting(tq) == 0) { tIgnore = true; hold = H_NONE; tRelease(tx0, tyLast, millis()); return; }   // the release got lost (queue full)
++  const uint32_t now = millis();
++  if (hold != H_NONE && (int32_t)(now - holdNext) >= 0) { holdStep(); holdNext = now + (now - tt0 > 2000 ? 40 : 110); }
++  tMove((int)(tPos.load() & 0xFFFF));
+ }
+ 
+-// 3.24: read the touch panel again in the middle of a frame. A full redraw + push takes tens of ms; a quick tap
+-// that started and ended inside one frame was never seen (M5.update runs once per loop).
+-static void touchPoll() { M5.Touch.update(millis()); touch(); }
+-
+ // ------------------------------------------------------------------ frame (called from scrFlush every loop)
+ static bool ready = false;
+ static void begin() {
+   ready = true;
++  touchBegin();
+   gVcMohm = prefs.getUShort("vcr", 0); if (gVcMohm > 300) gVcMohm = 0; gVcHere = prefs.getBool("vcl", false);   // 3.50
+   applyTheme(prefs.getUChar("theme", 1));                // 3.46: default 1 = F1
+   rotMode = prefs.getUChar("c3rot2", 2); if (rotMode > 2) rotMode = 2;   // 3.42: default 2 (rotation 0 is upright on this stand; 3.41 had it upside down)
+@@ -1216,17 +1289,18 @@
+   last = now;
+   nHits = 0;
+   C.fillSprite(BG);
+-  const Scr drawn = scr;
++  const Scr drawn = scr; const uint32_t drawnKey = viewKey();
+   switch (scr) { case HOME: drawHome(); break; case MEAS: drawMeas(); break; case BREAK: drawBreak(); break; case EDIT: drawEdit(); break; case PSU: drawPsu(); break; case SETS: drawSets(); break; case CMM: drawComm(); break; case EASY: drawEasy(); break; }
+   drawModal(); drawToast();
+-  touchPoll();                                             // 3.24: catch a tap that landed while drawing
++  touch();                                                 // 3.24: a tap that landed while drawing
+   if (scr != drawn) { tDirty = true; return true; }        // screen changed by that tap: draw the new one next loop
+   if (tDown && !tDrag && !tIgnore) {                       // 3.23: pressed button outline, so a touch is felt at once
+-    const int i = findHit(tx0, ty0);
+-    if (i >= 0) { const Hit& h = hits[i]; C.drawRoundRect(h.x, h.y, h.w, h.h, 6, CY); C.drawRoundRect(h.x + 1, h.y + 1, h.w - 2, h.h - 2, 5, CY); }
++    const int i = findTap(tx0, ty0);
++    if (i >= 0 && hits[i].id != H_MSHIELD && hits[i].id != H_MOUT) pressBox(C, hits[i]);
+   }
+   cv->pushSprite(0, 0);
+-  touchPoll();                                             // 3.24: and one that landed while pushing
++  if (viewKey() == drawnKey) shown();
++  touch();                                                 // 3.24: and one that landed while pushing
+   return true;
+ }
+ #undef C
+diff -ru a/PanoTrio/pano_ripple.h b/PanoTrio/pano_ripple.h
+--- a/PanoTrio/pano_ripple.h	2026-12-27 06:50:47.386831105 +0000
++++ b/PanoTrio/pano_ripple.h	2026-12-27 06:50:47.389370706 +0000
+@@ -346,7 +346,7 @@
+     }
+     vTaskPrioritySet(nullptr, 3);
+     const bool ok = grab(cap, N);
+-    vTaskPrioritySet(nullptr, 1);
++    vTaskPrioritySet(nullptr, 0);                          // 3.54: the maths only in the time the main loop (screen, touch) leaves; it took every second time slice
+     if (!ok) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
+     if (dumpRaw) {
+       dumpRaw = false;
+@@ -392,6 +392,7 @@
+       std::sort(t, t + m); smoothScore = t[m / 2];
+     } else if (r.st == ST_STOP) { histN = 0; }
+     publish(r);
++    vTaskPrioritySet(nullptr, 1);
+     vTaskDelay(pdMS_TO_TICKS(r.st == ST_STOP ? 1200 : 500));
+   }
+ }
+diff -ru a/tools/port_cores3.js b/tools/port_cores3.js
+--- a/tools/port_cores3.js	2026-12-27 06:50:47.387526449 +0000
++++ b/tools/port_cores3.js	2026-12-27 06:50:47.389438322 +0000
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.53";', 'static const char* const APP_VER  = "3.53";   // 3.52 CoreS3: a stuck main loop is noticed (output off, restart, place in INFO HNG); 3.51 CoreS3: easy mode screen; 3.50 CoreS3: motor-side voltage on the screen (line loss from the app, BLE C); 3.49 CoreS3: power button during a phone cleaning / break-in always stops it (BLE J); 3.48 CoreS3: Korean font filled, menu says 시계 and 콕핏 / 포뮬러 E; 3.47: 4 screen themes on all devices (cockpit / F1 / WRC / Formula E), the phone app picks them (BLE Y + 1 byte 0..3, INFO THM + THN=4, serial THEME 0..3); 3.46 CoreS3: screen theme picked by the user (F1 / cockpit) in the settings or the app (BLE Y + 1 byte, INFO THM, serial THEME); 3.45 CoreS3: F1 theme screen (black/white/racing red, slanted cards, chequered status line, F1 shift lights); 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.54";', 'static const char* const APP_VER  = "3.54";   // 3.54 CoreS3: touch panel read by its own task (no lost taps), pano measuring waits while a finger is on the screen, a mode change with the motor running keeps the pano (no half value); 3.52 CoreS3: a stuck main loop is noticed (output off, restart, place in INFO HNG); 3.51 CoreS3: easy mode screen; 3.50 CoreS3: motor-side voltage on the screen (line loss from the app, BLE C); 3.49 CoreS3: power button during a phone cleaning / break-in always stops it (BLE J); 3.48 CoreS3: Korean font filled, menu says 시계 and 콕핏 / 포뮬러 E; 3.47: 4 screen themes on all devices (cockpit / F1 / WRC / Formula E), the phone app picks them (BLE Y + 1 byte 0..3, INFO THM + THN=4, serial THEME 0..3); 3.46 CoreS3: screen theme picked by the user (F1 / cockpit) in the settings or the app (BLE Y + 1 byte, INFO THM, serial THEME); 3.45 CoreS3: F1 theme screen (black/white/racing red, slanted cards, chequered status line, F1 shift lights); 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
+@@ -56,7 +56,7 @@
+ // 4) touch anywhere wakes the screen; no 180-degree turn on CoreS3 (the touch buttons stay at the bottom)
+ rep(`static void handleButtons() {`, `static bool touchAny() {
+ #if PANO_C3
+-  return M5.Touch.getCount() > 0;
++  return gActivated ? gTcDown.load() : M5.Touch.getCount() > 0;   // 3.54: the touch task
+ #else
+   return false;
+ #endif

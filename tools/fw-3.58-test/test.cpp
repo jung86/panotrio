@@ -90,5 +90,7 @@ int main(int c, char** v) {
   say("14. CoreS3 switched off / restarted by an update");
   c3ui::stationBtn(1); run(1000); rmt::phone(3); run(700); CHECK(!S.on, "still on when the power goes");
 #endif
+  say("15. two quick taps on the screen button to stop must not switch it on again");
+  S.on = false; run(3000); c3ui::tapPower(); run(1500); CHECK(S.on, "screen on"); c3ui::tapPower(); run(250); c3ui::tapPower(); run(3000); CHECK(!S.on, "the second tap switched it on again");
   ::printf("%d checks, %d failed\n", tests, bad); return bad ? 1 : 0;
 }
