@@ -1,0 +1,228 @@
+diff -r -u base354/PanoTrio/PanoTrio.ino new355/PanoTrio/PanoTrio.ino
+--- base354/PanoTrio/PanoTrio.ino	2026-12-27 06:53:13.826674915 +0000
++++ new355/PanoTrio/PanoTrio.ino	2026-12-27 06:54:58.510472649 +0000
+@@ -51,7 +51,7 @@
+ #define LP(n) do { gLoopAt = (n); } while (0)
+ static char gHang[16] = "";
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.54";
++static const char* const APP_VER  = "3.55";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -172,7 +172,7 @@
+ static uint8_t  gDir = 0;                                // 0 forward, 1 reverse
+ static bool     gRelayKeepPower = false;                 // 3.18 CoreS3 remote: the 5 V bus stays on (USB host), relay pins stay driven
+ // 3.18 CoreS3 remote break-in (pano_remote.h); stubs on the other sticks
+-static void rmtY(const uint8_t* v, size_t len); static void rmtZ(uint8_t v); static void rmtInfo(char* o, size_t n); static bool rmtBusy(); static bool rmtActive(); static bool rmtStayOn();
++static void rmtY(const uint8_t* v, size_t len); static void rmtB(const uint8_t* v, size_t len); static void rmtZ(uint8_t v); static void rmtInfo(char* o, size_t n); static bool rmtBusy(); static bool rmtActive(); static bool rmtStayOn();
+ static void rmtButton(); static bool rmtLocalBtn(int kind); static void rmtUi(uint8_t v); static void rmtTheme(uint8_t v); static void rmtSerial(const char* s); static void rmtVcTarget(uint16_t mv); static bool rmtScreen(bool force); static bool rmtAvail();
+ static void rplSerial(const char* s);                    // 3.32 ripple board (CoreS3)
+ static uint8_t  gOffMin = 10;                            // stick turns off after this many idle minutes (0 = never)
+@@ -1811,6 +1811,8 @@
+       if (len >= 5) { gVcTgt = (uint16_t)((uint8_t)v[3] | ((uint8_t)v[4] << 8)); gVcTgtPending = true; }
+     } else if (len >= 3 && v[0] == 'Y') {          // 3.18 CoreS3 remote: Wi-Fi + phone key in pieces ('Y', piece, total, 16 bytes)
+       rmtY(v, len);
++    } else if (len >= 19 && v[0] == 'B') {         // 3.55 CoreS3: the phone's break-in settings in pieces ('B', piece, total, 16 bytes)
++      rmtB(v, len);
+     } else if (len >= 4 && v[0] == 'P') {          // setting: 'P', id, value (16 bit)
+       gSetId = (uint8_t)v[1]; gSetVal = (uint8_t)v[2] | ((uint8_t)v[3] << 8); gSetPending = true;
+     } else if (len >= 2) bleCmdPut(((uint8_t)v[0] << 8) | (uint8_t)v[1]);
+@@ -2555,6 +2557,7 @@
+ #include "pano_ripple.h"                                 // 3.32: commutator ripple (INA240 board on G10)
+ #include "pano_c3ui.h"
+ static void rmtY(const uint8_t* v, size_t len) { rmt::onY(v, len); }
++static void rmtB(const uint8_t* v, size_t len) { rmt::onB(v, len); }
+ static void rmtZ(uint8_t v) { rmt::onZ(v); }
+ static void rmtUi(uint8_t v) { c3ui::follow(v); }
+ static void rmtTheme(uint8_t v) { c3ui::setTheme(v); }
+@@ -2641,6 +2644,7 @@
+ static void rplSerial(const char* s) { rpl::serialLine(s); }
+ #else
+ static void rmtY(const uint8_t*, size_t) {}
++static void rmtB(const uint8_t*, size_t) {}
+ static void rmtZ(uint8_t) {}
+ static void rmtUi(uint8_t) {}
+ static void rmtVcTarget(uint16_t) {}
+diff -r -u base354/PanoTrio/pano_c3ui.h new355/PanoTrio/pano_c3ui.h
+--- base354/PanoTrio/pano_c3ui.h	2026-12-27 06:53:13.946674919 +0000
++++ new355/PanoTrio/pano_c3ui.h	2026-12-27 06:56:12.257813811 +0000
+@@ -178,12 +178,12 @@
+ static float liveNow() { return (sBig[0] >= '0' && sBig[0] <= '9') ? (float)atof(sBig) : 0.0f; }
+ 
+ // ------------------------------------------------------------------ break-in editor (a program like the app's)
+-static rmt::Prog ed; static int edSlot = 0; static bool edDirty = false;
++static rmt::Prog ed; static int& edSlot = rmt::uiSlot; static bool edDirty = false;
+ static void edDefault() { ed = {}; ed.amp = 3; ed.chk = 3; ed.target = 360; ed.tgtOn = true; ed.rep = 20; ed.rest = 15; ed.ns = 1; ed.st[0] = { 2.0f, 120, 0, 30 }; }
+ static void edFrom(const char* p) { if (!p || !p[0] || !rmt::parseInto(p, ed)) edDefault(); }
+ static void edTo(char* o, size_t n) {                     // "a=3;c=3;t=360;o=1;r=20;e=15;s=2,120,0,30|..."
+-  int k = snprintf(o, n, "a=%.2g;c=%.2g;t=%.0f;o=%d;r=%u;e=%u;s=", ed.amp, ed.chk, ed.target, ed.tgtOn ? 1 : 0, (unsigned)ed.rep, (unsigned)ed.rest);
+-  for (int i = 0; i < ed.ns && k < (int)n - 24; ++i) k += snprintf(o + k, n - k, "%s%.2g,%u,%u,%u", i ? "|" : "", ed.st[i].v, (unsigned)ed.st[i].sec, (unsigned)ed.st[i].dir, (unsigned)ed.st[i].cool);
++  int k = snprintf(o, n, "a=%.4g;c=%.4g;t=%.5g;o=%d;r=%u;e=%u;s=", ed.amp, ed.chk, ed.target, ed.tgtOn ? 1 : 0, (unsigned)ed.rep, (unsigned)ed.rest);
++  for (int i = 0; i < ed.ns && k < (int)n - 24; ++i) k += snprintf(o + k, n - k, "%s%.4g,%u,%u,%u", i ? "|" : "", ed.st[i].v, (unsigned)ed.st[i].sec, (unsigned)ed.st[i].dir, (unsigned)ed.st[i].cool);
+ }
+ static void presetPut(int slot, const char* p) {
+   if (slot < 0 || slot > 2) return;
+@@ -191,6 +191,7 @@
+   strncpy(rmt::presets[slot], p, sizeof(rmt::presets[0]) - 1); rmt::presets[slot][sizeof(rmt::presets[0]) - 1] = 0;
+   char k[4] = { 'r', 'p', (char)('0' + slot), 0 }; prefs.putString(k, rmt::presets[slot]);
+   rmt::selPre = slot;
++  if (slot == rmt::phSlot) rmt::infoDirty = true;         // 3.55: tell the app that its preset was changed here
+ }
+ static const char* dirName(int d) { return d == 1 ? "역" : d == 2 ? "번갈아" : "정"; }
+ static void fmtTime(char* o, size_t n, unsigned s) { if (s >= 60) { if (s % 60) snprintf(o, n, "%u분 %u초", s / 60, s % 60); else snprintf(o, n, "%u분", s / 60); } else snprintf(o, n, "%u초", s); }
+@@ -596,6 +597,13 @@
+ }
+ 
+ static uint32_t armAt = 0;
++static void phoneProg() {                                 // 3.55: the phone's settings were saved: show them. Values being edited here stay.
++  if (rmt::uiReload && !edDirty && !(scr == EDIT && mod != M_NONE)) { rmt::uiReload = false; edFrom(edSlot < rmt::nPre ? rmt::presets[edSlot] : ""); }
++  if (!rmt::phoneNew || (scr == EDIT && mod != M_NONE)) return;
++  rmt::phoneNew = false; armAt = 0;
++  if (!edDirty && rmt::phSlot >= 0) { edSlot = rmt::phSlot; edFrom(rmt::presets[edSlot]); }
++  char t[48]; snprintf(t, sizeof(t), "폰 설정을 P%d에 저장했어요", rmt::phSlot + 1); toast(t);
++}
+ static void drawBreak() {
+   statusBar("길들이기", true);
+   const auto s = rmt::dps::get(); const bool dr = rmt::dps::ready(); const uint32_t now = millis();
+@@ -608,7 +616,7 @@
+   chip(16, 31, PH[ph < 6 ? ph : 0], false, pc);
+   if (run && ph == 1 && rmt::si >= 0) { const auto& x = rmt::steps[rmt::si]; snprintf(t, sizeof(t), "%d구간 · %s방향", x.g + 1, x.d == 2 ? (rmt::kCyc % 2 ? "역" : "정") : x.d ? "역" : "정"); }
+   else if (run) t[0] = 0;
+-  else snprintf(t, sizeof(t), "P%d · %d구간", edSlot + 1, ed.ns);
++  else snprintf(t, sizeof(t), edSlot == rmt::phSlot ? "P%d 폰 · %d구간" : "P%d · %d구간", edSlot + 1, ed.ns);
+   text(t, 22 + chipW(PH[ph < 6 ? ph : 0]), 40, fM, INK, middle_left);
+   if (run) { const int kk = rmt::kCyc + (ph == 3 ? 0 : 1) > P.rep ? P.rep : rmt::kCyc + (ph == 3 ? 0 : 1); snprintf(t, sizeof(t), "사이클 %d / %d", kk, P.rep); text(t, 302, 40, fM, MUTE, middle_right); }
+   else { snprintf(t, sizeof(t), "방향 %s", gDir ? "역" : "정"); const int w = chipW(t); chip(302 - w, 31, t, false); hit(302 - w - 4, 26, w + 8, 28, H_BDIR); }
+@@ -1076,8 +1084,8 @@
+       else { armAt = millis(); toast("한 번 더 누르면 시작해요"); }
+       break;
+     case H_BEDIT: go(EDIT); break;
+-    case H_BPRE: openPick(E_SLOT, 0, "프리셋 고르기", "폰에서 시작한 설정도 여기 저장돼요", 3, edSlot);
+-      for (int k = 0; k < 3; ++k) { char sm[80] = "비어 있음"; if (k < rmt::nPre && rmt::presets[k][0]) rmt::preSummary(rmt::presets[k], sm, sizeof(sm)); char l[8]; snprintf(l, sizeof(l), "P%d", k + 1); setOpt(k, l, sm); }
++    case H_BPRE: openPick(E_SLOT, 0, "프리셋 고르기", "폰에서 정한 설정도 여기 저장돼요", 3, edSlot);
++      for (int k = 0; k < 3; ++k) { char sm[80] = "비어 있음"; if (k < rmt::nPre && rmt::presets[k][0]) rmt::preSummary(rmt::presets[k], sm, sizeof(sm)); char l[12]; snprintf(l, sizeof(l), k == rmt::phSlot ? "P%d 폰" : "P%d", k + 1); setOpt(k, l, sm); }
+       break;
+     case H_BDIR: if (phoneJobBtn(2)) break; psuDir(gDir ? 0 : 1); break;
+     case H_ESAVE: { char p[420]; edTo(p, sizeof(p)); rmt::Prog c2; if (!rmt::parseInto(p, c2)) { toast("값을 확인해 주세요"); break; } presetPut(edSlot, p); edDirty = false; char t[32]; snprintf(t, sizeof(t), "P%d에 저장했어요", edSlot + 1); toast(t); } break;
+@@ -1101,7 +1109,7 @@
+         case R_LEDT: ledTestUntil = millis() + 3000; toast("LED 3초 켜요"); break;
+         case R_LOCK: openAsk(R_LOCK, 0, "블루투스 잠금 풀기", "잠금을 풀까요? 다른 폰에서도 바꿀 수 있어요.", "풀기"); break;
+         case R_POWER: openAsk(R_POWER, 0, "전원 끄기", "CoreS3를 끌까요? 켤 땐 옆 전원 버튼을 눌러요.", "끄기"); break;
+-        case E_SLOT: if (edDirty) { toast("먼저 저장하거나 ‹ 로 버리세요"); break; } openPick(E_SLOT, 0, "편집할 프리셋", nullptr, 3, edSlot); for (int k = 0; k < 3; ++k) { char sm[80] = "비어 있음"; if (k < rmt::nPre && rmt::presets[k][0]) rmt::preSummary(rmt::presets[k], sm, sizeof(sm)); char l[8]; snprintf(l, sizeof(l), "P%d", k + 1); setOpt(k, l, sm); } break;
++        case E_SLOT: if (edDirty) { toast("먼저 저장하거나 ‹ 로 버리세요"); break; } openPick(E_SLOT, 0, "편집할 프리셋", nullptr, 3, edSlot); for (int k = 0; k < 3; ++k) { char sm[80] = "비어 있음"; if (k < rmt::nPre && rmt::presets[k][0]) rmt::preSummary(rmt::presets[k], sm, sizeof(sm)); char l[12]; snprintf(l, sizeof(l), k == rmt::phSlot ? "P%d 폰" : "P%d", k + 1); setOpt(k, l, sm); } break;
+         case E_STAGE: if (a == 99) { if (ed.ns < 10) { ed.st[ed.ns] = ed.ns ? ed.st[ed.ns - 1] : rmt::Stage{ 2.0f, 120, 0, 30 }; ed.ns++; edDirty = true; } } else openStage(a); break;
+         case E_AMP: openStep(E_AMP, 0, "전류 제한", ed.amp, 0.5f, 5.0f, 0.1f, 1, "A"); break;
+         case E_CHK: openStep(E_CHK, 0, "파노 잴 때 전압", ed.chk, 0.5f, 12.0f, 0.1f, 1, "V"); break;
+@@ -1275,7 +1283,7 @@
+   if (now - histT >= 500) { histT = now; hist[histAt] = liveNow(); histAt = (uint8_t)((histAt + 1) % 120); if (histN < 120) ++histN; }
+   if (rmt::running) markActive();
+   dirStep(now); dirStep2(now); ezStep(now); rotStep(now);
+-  bannerToToast();
++  bannerToToast(); phoneProg();
+   { static bool ranWas = false; if (rmt::running && !ranWas && scr != BREAK && mod == M_NONE) go(BREAK); ranWas = rmt::running; }
+   touch();
+   static uint32_t last = 0;
+diff -r -u base354/PanoTrio/pano_remote.h new355/PanoTrio/pano_remote.h
+--- base354/PanoTrio/pano_remote.h	2026-12-27 06:53:14.006674921 +0000
++++ new355/PanoTrio/pano_remote.h	2026-12-27 06:55:41.925067560 +0000
+@@ -570,9 +570,18 @@
+ }
+ // ---- presets: the last 3 programs started (from the phone or the screen), newest first, prefs rp0..rp2
+ static char presets[3][420]; static int nPre = 0, selPre = 0;
++// 3.55: one preset follows the phone's break-in settings (BLE 'B'). phSlot = that preset (-1 none, prefs "rpp" = slot + 1),
++// uiSlot = the preset open on the CoreS3 screen. Both move along when presetSave() moves the presets.
++static int phSlot = -1, uiSlot = 0; static bool uiReload = false;
++static void presetMoved(int at, int last) {              // preset 'at' (-1 = a new one) went to the front, 0..last-1 moved down
++  auto mv = [&](int& s) { if (s < 0) return; if (s == at) s = 0; else if (s < last) ++s; else if (at < 0 && s == last) s = -1; };
++  const int was = phSlot; mv(phSlot); if (phSlot != was) prefs.putUChar("rpp", (uint8_t)(phSlot + 1));
++  mv(uiSlot); if (uiSlot < 0) { uiSlot = 0; uiReload = true; }
++}
+ static void presetLoad() {
+   nPre = 0;
+   for (int i = 0; i < 3; ++i) { char k[4] = { 'r', 'p', (char)('0' + i), 0 }; presets[nPre][0] = 0; prefs.getString(k, presets[nPre], sizeof(presets[0])); if (presets[nPre][0]) ++nPre; }
++  phSlot = (int)prefs.getUChar("rpp", 0) - 1; if (phSlot >= nPre) phSlot = -1;
+ }
+ static void presetSave(const char* p) {
+   int at = -1; for (int i = 0; i < nPre; ++i) if (strcmp(presets[i], p) == 0) at = i;
+@@ -580,10 +589,50 @@
+   const int last = at > 0 ? at : (nPre < 3 ? nPre : 2);
+   for (int i = last; i > 0; --i) strcpy(presets[i], presets[i - 1]);
+   strncpy(presets[0], p, sizeof(presets[0]) - 1); presets[0][sizeof(presets[0]) - 1] = 0;
++  presetMoved(at, last);
+   if (at < 0 && nPre < 3) ++nPre;
+   for (int i = 0; i < nPre; ++i) { char k[4] = { 'r', 'p', (char)('0' + i), 0 }; prefs.putString(k, presets[i]); }
+   selPre = 0;
+ }
++// ---- 3.55: break-in settings from the phone, saved as soon as they are changed there (nothing starts).
++// 'B', piece, total, 16 bytes; the text is the same program as in "S <program>". INFO BRK=<preset 1..3>.<FNV-1a of its text>
++// (0 = none) tells the app what is stored.
++static const int B_MAX = 26;                              // 26 * 16 = 416 < 420
++static uint8_t bBuf[B_MAX * 16 + 1]; static uint32_t bMask = 0; static uint8_t bN = 0;
++static char bTxt[B_MAX * 16 + 1]; static bool bNew = false; static portMUX_TYPE bMux = portMUX_INITIALIZER_UNLOCKED;
++static std::atomic<bool> phoneNew{ false };               // for the screen: show the phone's preset
++static uint32_t fnv(const char* s) { uint32_t h = 2166136261u; for (; *s; ++s) { h ^= (uint8_t)*s; h *= 16777619u; } return h; }
++static void onB(const uint8_t* v, size_t len) {           // Bluetooth task
++  if (!gActivated || !gUnlocked || len < 19) return;
++  const uint8_t i = v[1], n = v[2];
++  if (n < 1 || n > B_MAX || i >= n) return;
++  if (i == 0) { bMask = 0; bN = n; memset(bBuf, 0, sizeof(bBuf)); }
++  else if (!bMask || n != bN) return;                     // not from the text that is coming in now
++  memcpy(bBuf + i * 16, v + 3, 16); bMask |= 1u << i;
++  if (bMask != (1u << n) - 1) return;
++  bMask = 0;
++  portENTER_CRITICAL(&bMux); memcpy(bTxt, bBuf, sizeof(bTxt)); bNew = true; portEXIT_CRITICAL(&bMux);
++}
++static bool phonePut(const char* p) {
++  { static Prog q; if (!parseInto(p, q)) return false; }
++  int at = -1; for (int i = 0; i < nPre; ++i) if (strcmp(presets[i], p) == 0) { at = i; if (i == phSlot) break; }
++  if (at >= 0) phSlot = at;                                // already there
++  else if (phSlot >= 0 && phSlot < nPre) {                 // the phone's preset: same place, new values
++    strncpy(presets[phSlot], p, sizeof(presets[0]) - 1); presets[phSlot][sizeof(presets[0]) - 1] = 0;
++    char k[4] = { 'r', 'p', (char)('0' + phSlot), 0 }; prefs.putString(k, presets[phSlot]);
++  } else { presetSave(p); phSlot = 0; }                    // first time: a preset of its own in front
++  if (prefs.getUChar("rpp", 0) != phSlot + 1) prefs.putUChar("rpp", (uint8_t)(phSlot + 1));
++  return true;
++}
++static void phoneStep() {                                 // main loop
++  static char t[sizeof(bTxt)]; bool n;
++  portENTER_CRITICAL(&bMux); n = bNew; if (n) { bNew = false; memcpy(t, bTxt, sizeof(t)); } portEXIT_CRITICAL(&bMux);
++  if (!n) return;
++  const bool good = gActivated && gUnlocked && phonePut(t);
++  if (good) { phoneNew = true; markActive(); }
++  if (Serial) Serial.printf("BRK from phone: %s P%d %s\n", good ? "saved" : "refused", phSlot + 1, t);
++  bleUpdateInfo(true);
++}
+ static void startRun(const char* p) {
+   if (running) { say("이미 실행 중이에요", false); return; }
+   if (!parseProg(p)) { say("설정 값이 잘못됐어요", false); return; }
+@@ -790,6 +839,7 @@
+ static bool stayOn() { return dps::isOpen || running; }  // 3.19: no auto off while a supply is plugged in or a program runs
+ static void loop(uint32_t now) {
+   if (yPending.exchange(false)) applyY();
++  phoneStep();
+   if (infoDirty.exchange(false)) bleUpdateInfo(true);
+   { static uint32_t at = 0; if (now - at >= 100) { at = now;
+       liveHz = (sBig[0] >= '0' && sBig[0] <= '9') ? (float)atof(sBig) : 0.0f; liveHold = strncmp(sStatus, "HOLD", 4) == 0; liveAt = now; } }
+@@ -841,7 +891,8 @@
+   char pg[96] = "";
+   const int i = pageSel;
+   if (scanSt == 2 && i >= 0 && i < (int)scanN) { char hx[65]; hexOf((const uint8_t*)nets[i].ssid, strlen(nets[i].ssid), hx); snprintf(pg, sizeof(pg), ";RWP=%d.%d.%d.%s", i, (int)nets[i].rssi, nets[i].lock ? 1 : 0, hx); }
+-  snprintf(o, cap, "%s%s;BMV=PWR%02X%02X;RM=1;RMS=%d;RMN=%u;RMR=%d;RMD=%d;RWS=%u.%u%s", gHang[0] ? ";HNG=" : "", gHang, (unsigned)pwrOn, (unsigned)pwrOff, enabled() ? 1 : 0, (unsigned)netState.load(), (int)running.load(), (int)dps::ready(), (unsigned)scanSt.load(), (unsigned)scanN.load(), pg);
++  char br[16] = "0"; if (phSlot >= 0 && phSlot < nPre) snprintf(br, sizeof(br), "%d.%08lx", phSlot + 1, (unsigned long)fnv(presets[phSlot]));   // 3.55
++  snprintf(o, cap, "%s%s;BMV=PWR%02X%02X;RM=1;RMS=%d;RMN=%u;RMR=%d;RMD=%d;RWS=%u.%u;BRK=%s%s", gHang[0] ? ";HNG=" : "", gHang, (unsigned)pwrOn, (unsigned)pwrOff, enabled() ? 1 : 0, (unsigned)netState.load(), (int)running.load(), (int)dps::ready(), (unsigned)scanSt.load(), (unsigned)scanN.load(), br, pg);
+ }
+ static bool busy() { return running; }
+ static void serialLine(const char* s) {                   // RM ssid|pass|key  /  RM OFF  /  RM  (status)  /  RM STOP
+diff -r -u base354/tools/port_cores3.js new355/tools/port_cores3.js
+--- base354/tools/port_cores3.js	2026-12-27 06:53:14.170674927 +0000
++++ new355/tools/port_cores3.js	2026-12-27 06:54:58.510869215 +0000
+@@ -36,7 +36,7 @@
+ s = s.replaceAll('SCR.setBrightness', 'M5.Display.setBrightness').replaceAll('SCR.setRotation', 'M5.Display.setRotation')
+ rep('static M5Canvas bigCanvas(&M5.Display);', 'static M5Canvas bigCanvas(&SCR);')
+ 
+-rep('static const char* const APP_VER  = "3.54";', 'static const char* const APP_VER  = "3.54";   // 3.54 CoreS3: touch panel read by its own task (no lost taps), pano measuring waits while a finger is on the screen, a mode change with the motor running keeps the pano (no half value); 3.52 CoreS3: a stuck main loop is noticed (output off, restart, place in INFO HNG); 3.51 CoreS3: easy mode screen; 3.50 CoreS3: motor-side voltage on the screen (line loss from the app, BLE C); 3.49 CoreS3: power button during a phone cleaning / break-in always stops it (BLE J); 3.48 CoreS3: Korean font filled, menu says 시계 and 콕핏 / 포뮬러 E; 3.47: 4 screen themes on all devices (cockpit / F1 / WRC / Formula E), the phone app picks them (BLE Y + 1 byte 0..3, INFO THM + THN=4, serial THEME 0..3); 3.46 CoreS3: screen theme picked by the user (F1 / cockpit) in the settings or the app (BLE Y + 1 byte, INFO THM, serial THEME); 3.45 CoreS3: F1 theme screen (black/white/racing red, slanted cards, chequered status line, F1 shift lights); 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
++rep('static const char* const APP_VER  = "3.55";', 'static const char* const APP_VER  = "3.55";   // 3.55 CoreS3: the phone\'s break-in settings are saved here as soon as they are changed (BLE B, INFO BRK); 3.54 CoreS3: touch panel read by its own task (no lost taps), pano measuring waits while a finger is on the screen, a mode change with the motor running keeps the pano (no half value); 3.52 CoreS3: a stuck main loop is noticed (output off, restart, place in INFO HNG); 3.51 CoreS3: easy mode screen; 3.50 CoreS3: motor-side voltage on the screen (line loss from the app, BLE C); 3.49 CoreS3: power button during a phone cleaning / break-in always stops it (BLE J); 3.48 CoreS3: Korean font filled, menu says 시계 and 콕핏 / 포뮬러 E; 3.47: 4 screen themes on all devices (cockpit / F1 / WRC / Formula E), the phone app picks them (BLE Y + 1 byte 0..3, INFO THM + THN=4, serial THEME 0..3); 3.46 CoreS3: screen theme picked by the user (F1 / cockpit) in the settings or the app (BLE Y + 1 byte, INFO THM, serial THEME); 3.45 CoreS3: F1 theme screen (black/white/racing red, slanted cards, chequered status line, F1 shift lights); 3.44 CoreS3: settings menu adds start-up sound, standby clock on/off, 12/24 h, clock on battery, clock brightness, auto-off 5/10/20/30 min; 3.43 CoreS3: 코뮤 screen keeps the last good result 2 min, shows shunt vs DPS current, no zero learning while the DPS output is on; 3.42 CoreS3: screen upright again (rotation 0 = power switch at the bottom, auto mapping as 3.19), G17/G18 pinMode before digitalWrite, LED check blink at start + settings row; 3.41 CoreS3: screen direction fixed by default (power switch at the top), direction LED G18 open-drain (common + on 5V possible), 코뮤 fixed (zero was learned from a low running current, read 0 A); 3.40 CoreS3: ripple zero matched to the DPS current while the motor runs (no output-off needed), gain refined once the zero is exact; 3.39 CoreS3: 코뮤 chip also without a ripple board, screen shows the G1 probe voltages and wiring checks; 3.38 CoreS3: measured ripple numbers on the 코뮤 screen and to the app (INFO CMR/CMT); 3.37 CoreS3: DPS USB stall port reset; 3.36 CoreS3: ripple shunt 16.67 mOhm (module R100 || R020), 833 mV/A; 3.35 CoreS3: no back cover: ripple board on Port A white G1 (powered from G17), green-only button LED G17/G18, relay on G2 only; 3.34: direction LED')
+ rep('LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)M5.Display;', 'LovyanGFX& g = bigCanvasOk ? (LovyanGFX&)bigCanvas : (LovyanGFX&)SCR;')
+ 
+ // 2) relay pins: CoreS3 Port A (red Grove) G2 / G1
