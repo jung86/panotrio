@@ -1,0 +1,84 @@
+--- a/PanoTrio.ino
++++ b/PanoTrio.ino
+@@ -46,7 +46,7 @@
+ #include "pano_chime.h"                                  // start-up sound
+ 
+ static const char* const APP_NAME = "PanoCheck";
+-static const char* const APP_VER  = "3.57";
++static const char* const APP_VER  = "3.62";
+ 
+ enum PanoMode  : uint8_t { MODE_VIB = 0, MODE_MIC = 1, MODE_BOTH = 2 };
+ enum PanoRange : uint8_t { RANGE_AUTO = 0, RANGE_LOW = 1, RANGE_WIDE = 2 };
+@@ -557,6 +557,7 @@
+ static uint16_t cStatus = TFT_DARKGREY, cBig = TFT_WHITE;
+ static int  gBatt = -1;
+ static bool gRedrawAll = true;
++static bool gClockRedraw = false;          // draw the standby clock again (3.62: moved up here)
+ 
+ static float gShownHz = 0;                              // value on the big display (0 = none), for the serial log
+ // MAX: highest pano shown since power-on / Bluetooth connect / app reset ('X') / A pressed twice. Only real
+@@ -1601,6 +1602,14 @@
+   markActive();
+   bleUpdateInfo(true);
+ }
++// 3.62: screen turned over from the app ('F' + 1 byte: 0 normal, 1 turned 180 degrees), same as B held. Saved, INFO ROT tells the app.
++static void rotFlip(bool over) {
++  if (ROT_AUTO_HW && gRotAuto) { gRotAuto = 0; gRotHolds = 1; prefs.putUChar("arot", 0); }   // Plus2: the picked direction stays
++  rotSet(over ? 3 : 1); gRedrawAll = true; gClockRedraw = true; markActive();
++  saveSettings();
++  if (Serial) Serial.printf("ROT %u\n", (unsigned)gRot);
++  bleUpdateInfo(true);
++}
+ static void applySetting(int id, int val) {
+   switch (id) {
+     case 1: gBright = (uint8_t)clampI(val, 10, 255); prefs.putUChar("bright", gBright); gDimmed = false; M5.Display.setBrightness(gBright); break;
+@@ -1849,10 +1858,11 @@
+   snprintf(win, sizeof(win), ";WIN=1%s%s%s", winOn() ? ";WL=" : "", winOn() ? rangeName() : "", gWinAuto ? ";WX=1" : "");
+   char rm[320] = ""; rmtInfo(rm, sizeof(rm));          // 3.32: + ";RPL=1;CMS=nn" with the ripple board; 3.38: + ";CMR=…;CMT=…" measured values
+   char thm[16]; snprintf(thm, sizeof(thm), ";THM=%d;THN=%d", (int)ck::gTheme, (int)ck::THEMES);   // 3.46 CoreS3, 3.47 all: theme 0 cockpit / 1 F1 / 2 WRC / 3 FE, THN = how many
++  char rot[8]; snprintf(rot, sizeof(rot), ";ROT=%d", gRot == 3 ? 1 : 0);   // 3.62: screen turned over ('F' supported)
+   char s[700];
+-  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
++  const int len = snprintf(s, sizeof(s), "ID=%s;ACT=%d;VER=%s;RES=%s;BR=%u;VM=%.0f;WT=%lu;HOT=%.0f;DIM=%u;OFF=%u;PS=%d;SB=%d;BAT=%d;USB=%d;LCK=%d;UNL=%d;RV=%d;DIR=%d;RLY=%d;OTA=1;CND=1;CK=%d;C12=%d;CB=%d;CBR=%u;MIC=%.0f;BN=1;PO=1;UL=1;INA=%d%s%s%s%s%s%s%s%s", gDevId, gActivated ? 1 : 0, APP_VER, gActResult,
+                         gBright, VIB_MIN_MG, (unsigned long)(gWaitMs / 100), gHotHz, gDimS, gOffMin, (int)gSave, (int)gSbOff, gBatt, (int)usb, (int)(gLockKey != 0), (int)gUnlocked, gRvkLv, (int)gDir, (int)gRelayHigh, (int)gClk, (int)gClk12, (int)gClkBat, gClkBr, gMicAmp * 10.0f, (int)ina::present(),
+-                        gBname[0] ? ";BNM=" : "", gBname, btn, win, hw, rm, thm);
++                        gBname[0] ? ";BNM=" : "", gBname, btn, win, hw, rm, thm, rot);
+   if (len >= (int)sizeof(s) && Serial) Serial.printf("INFO cut (%d)\n", len);
+   if (gInfoPrint && Serial) { gInfoPrint = false; Serial.printf("INFO %s (%u bytes)\n", s, (unsigned)strlen(s)); }
+   bleInfo->setValue((uint8_t*)s, strlen(s));
+@@ -1955,6 +1965,7 @@
+     if (kind == 'O' && val == 1) { if (Serial) Serial.printf("POWER OFF (app)\n"); powerOffNow(); }   // app: switch the stick off
+     if (kind == 'X') { applyMode(gMode); clearMax("app reset"); }   // app: reset measuring (clears the held result and MAX)
+     if (kind == 'Y' && gActivated && val < ck::THEMES) rmtTheme((uint8_t)val);   // 3.46 CoreS3, 3.47 all: screen theme from the app ('Y' + 1 byte: 0 cockpit, 1 F1, 2 WRC, 3 FE; longer 'Y' = remote Wi-Fi)
++    if (kind == 'F' && val < 2 && gActivated) rotFlip(val == 1);   // 3.62: screen turned over from the app
+     if (kind == 'U' && gActivated) rmtUi((uint8_t)val);   // 3.28 CoreS3: the phone's screen (CoreS3 shows the same one)
+     if (kind == 'Z' && gActivated) rmtZ((uint8_t)val);   // 3.18 CoreS3: Wi-Fi scan for the remote setup
+     if (kind == 'D' && val < 2 && gActivated) { if (rmtBusy()) { if (Serial) Serial.printf("DIR ignored (remote run)\n"); } else applyDir(val); }   // app: motor direction relay (0 forward, 1 reverse)
+@@ -2056,7 +2067,6 @@
+ 
+ // ============================================================================ stick ID / PC commands
+ // ---- standby clock (screen dimmed, on USB power or when allowed on battery)
+-static bool gClockRedraw = false;
+ static void timeService() {
+   if (gTimePending.exchange(false)) {
+     gTimeLocal = gTimeIn; gTimeAtMs = millis(); gTimeOk = gTimeIn > 1600000000u; gClockRedraw = true;
+@@ -2303,6 +2313,7 @@
+       else if (n > 0 && strcmp(line, "ID") == 0 && Serial) Serial.printf("ID %s %s %s activated=%d mic=%lu(%d) imu=%lu ov=%lu err=%lu slow=%d late=%lu maxus=%lu\n", gDevId, APP_NAME, APP_VER, (int)gActivated,
+                                                                  (unsigned long)micHead.load(), (int)micOn.load(), (unsigned long)accHead.load(),
+                                                                  (unsigned long)imuOverruns.load(), (unsigned long)imuErrors.load(), (int)gSlow, (unsigned long)imuLate.load(), (unsigned long)imuMaxUs.load());
++      else if (strncmp(line, "ROT ", 4) == 0 && (line[4] == '0' || line[4] == '1')) rotFlip(line[4] == '1');   // 3.62
+       else if (strcmp(line, "GRAV") == 0 && Serial) { gravRead(); Serial.printf("GRAV %.2f %.2f %.2f rot=%u auto=%u\n", gGrav[0], gGrav[1], gGrav[2], (unsigned)gRot, (unsigned)gRotAuto); }
+       else if (strncmp(line, "ACT ", 4) == 0) tryActivateText(line + 4);
+       else if (strncmp(line, "RM", 2) == 0 && (line[2] == 0 || line[2] == ' ')) rmtSerial(line);   // 3.18 remote (CoreS3)
+@@ -2455,10 +2466,7 @@
+   if (ROT_AUTO_HW && M5.BtnB.wasHold()) rotHold();
+   else
+   if (M5.BtnB.wasHold()) {
+-    gRot = (gRot == 1) ? 3 : 1;
+-    M5.Display.setRotation(gRot);
+-    gRedrawAll = true;
+-    saveSettings();
++    rotFlip(gRot == 1);                                  // 3.62: also tells the app
+   }
+   if (M5.BtnA.isReleased()) offArmed = true;
+   if (offArmed && M5.BtnA.isPressed() && M5.BtnA.pressedFor(600) && !M5.BtnA.pressedFor(3000)) {   // show how long to keep holding
